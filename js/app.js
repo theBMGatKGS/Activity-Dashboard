@@ -1834,10 +1834,10 @@
     setPinned(id, on) { const p = S.projStore.plans.find(x => x.id === id); if (!p) return "no such plan"; p.pinned = !!on; saveStore({ surface: "projects" }); return null; },
     deleteTask(id) { const f = findTask(id); if (!f) return "no such task"; f.p.tasks = f.p.tasks.filter(x => x.id !== id); saveStore({ surface: "projects" }); return null; },
   };
-  function setOwner(id, name) {
+  async function setOwner(id, name) {
     const f = findTask(id); if (!f) return false;
     const names = String(name == null ? "" : name).split(/[,;]/).map(x => x.trim()).filter(Boolean);
-    const e = projOps.saveTask(f.p.id, Object.assign(JSON.parse(JSON.stringify(f.t)), { assignees: names }));
+    const e = await projOps.saveTask(f.p.id, Object.assign(JSON.parse(JSON.stringify(f.t)), { assignees: names }));
     if (e) { render(); toast("Owner: " + (/names/.test(e) || /email/.test(e) ? "must be a name (no email addresses)." : e)); return false; }
     return true;
   }

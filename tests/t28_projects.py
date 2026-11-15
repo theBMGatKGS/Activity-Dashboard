@@ -34,8 +34,13 @@ with sync_playwright() as p:
     check(pg.evaluate("getComputedStyle(document.querySelector('.pgroup')).backgroundColor") == "rgb(18, 23, 30)", "on screen: underground dark surface")
     # owner picklist + free text, email refused
     check(pg.eval_on_selector_all("#proj-owners option", "e => e.map(x => x.value)") == ["Alex R.", "Chris T.", "Dana L.", "Jordan P.", "Priya M.", "Sam K."], "owner picklist")
-    pg.fill("[data-owner='PT-3']", "New Person Example"); pg.press("[data-owner='PT-3']", "Enter"); pg.wait_for_timeout(50)
+    pg.fill("[data-owner='PT-3']", "New Person Example"); pg.press("[data-owner='PT-3']", "Enter"); pg.wait_for_timeout(150)
     check(pg.input_value("[data-owner='PT-3']") == "New Person Example" and "New Person Example" in pg.eval_on_selector_all("#proj-owners option", "e => e.map(x => x.value)"), "free-text owner saved on the task and joins the picklist")
+    tmsg = pg.inner_text("#toast") if pg.query_selector("#toast") else ""
+    check("[object Promise]" not in tmsg and not tmsg.startswith("Owner:"), f"successful owner change from the field shows no error toast ({tmsg[:80]})")
+    ok = pg.evaluate("() => DASH.app.setOwner('PT-3', 'New Person Example')")
+    tmsg = pg.inner_text("#toast") if pg.query_selector("#toast") else ""
+    check(ok is True and "[object Promise]" not in tmsg and not tmsg.startswith("Owner:"), f"setOwner returns true on success and shows no error toast ({ok!r}, {tmsg[:80]})")
     pg.fill("[data-owner='PT-2']", "someone@contoso.example"); pg.press("[data-owner='PT-2']", "Enter"); pg.wait_for_timeout(50)
     check(pg.input_value("[data-owner='PT-2']") == "Alex R." and "no email" in pg.inner_text("#toast"), "an email address is refused as an owner")
     # new plan, bucket, task with checklist
