@@ -497,16 +497,18 @@ with sync_playwright() as p:
     dec = mac.evaluate("(async () => { const f = await (await window.DASH_TEST_FS.getFileHandle('projects-store.json.enc')).getFile(); return await DASH.vault.decrypt(DASH.app.state.vault.key, DASH.app.state.vault.kr, await f.text(), 'projstore'); })()")
     check(all(s in dec for s in SENTS) and '"waiting_since"' in dec, "control: decrypted store holds the sentinels and waiting_since")
 
-    # Locked: placeholder board only, no leaks, no editor, no mutation, no export
+    # Locked (L13): lock while the board is already on screen; do not click the tab after Lock
     before = (data / "projects-store.json.enc").read_text()
     at0 = mac.evaluate("DASH.app.state.projStore.updated_at")
     col0 = mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column")
-    mac.click('.mtop:has-text("File")'); mac.click('[data-act="encryption"]'); mac.wait_for_selector("[data-v='lock']"); mac.click("[data-v='lock']"); mac.wait_for_timeout(200)
-    mac.click('.tab[data-view="kanban"]'); mac.wait_for_selector("#view-kanban"); mac.wait_for_timeout(200)
+    check(mac.evaluate("DASH.app.state.view") == "kanban" and mac.query_selector("#view-kanban .kb-card") is not None, "board is on screen before Lock")
+    mac.click('.mtop:has-text("File")'); mac.click('[data-act="encryption"]'); mac.wait_for_selector("[data-v='lock']"); mac.click("[data-v='lock']")
+    mac.wait_for_selector("#view-kanban .kb-locked-strip, #view-kanban.kb-locked", timeout=2000)
     board = mac.inner_html("#view-kanban")
+    todo_txt = mac.eval_on_selector_all("#view-kanban .kb-todo", "e => e.map(x => x.textContent)") if mac.query_selector("#view-kanban .kb-todo") else []
     leaks = [s for s in SENTS + [PLAN_NOW, PLAN_NEXT, TASK, REASON, "Acme Fab", "Contoso Fab", "Send the pack.", "Waiting Example", "Waiting on Alex"] if s and s in board]
     check(not leaks, f"locked: board innerHTML has none of the sentinels or titles ({leaks[:3]})")
-    check(mac.query_selector("#view-kanban .kb-card") is None and mac.query_selector("#view-kanban .kb-card-title") is None, "locked: no card content is rendered")
+    check(mac.query_selector("#view-kanban .kb-card") is None and mac.query_selector("#view-kanban .kb-card-title") is None and mac.query_selector("#view-kanban .kb-todo") is None and not todo_txt, f"locked: no card titles or to-do text are visible without clicking the tab ({todo_txt[:3]})")
     check("Unlock to see your cards" in mac.inner_text("#view-kanban") or "locked" in mac.inner_text("#view-kanban").lower(), "locked: Unlock strip is shown")
     # click should not open the editor
     body = mac.query_selector("#view-kanban .kb-col-body") or mac.query_selector("#view-kanban")

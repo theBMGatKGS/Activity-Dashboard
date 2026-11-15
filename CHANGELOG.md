@@ -9,6 +9,7 @@
 - QA r2: `saveStore` compares against the last-loaded `updated_at`, so imports and Accounts loop sync cannot silently overwrite a newer store; hub or folder sync broadcasts after the IndexedDB write.  The conflict toast names the board, Projects, or Accounts.  The Outbox line is queued only after a successful save.  Import errors name the card in the file.  A note-only seed does not prompt when Today's one thing is already set.  Import refuses any truthy `example` stamp, an EXAMPLE DATA notice, or the shipped example plan ids.  Example Waiting ages are computed from today.
 - QA r3: `setOwner` awaits `saveTask`, so a successful owner change no longer toasts "Owner: [object Promise]".
 - QA r4: cards show every open to-do (no three-item cap or "+n more").  An owner change refused by a conflict keeps the Projects toast and does not replace it with "Owner: conflict".
+- QA r5: Lock redraws the board (and the visible view) immediately, so cards and to-dos do not stay on screen until a later render.
 - Tests: `tests/kanban.test.js`, `tests/t41_kanban.py`; extensions to t28 / t29 / t30 / t23 / t37; t12 revision `00.12.000_261115`.
 
 
