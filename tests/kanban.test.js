@@ -200,7 +200,14 @@ t("K12 card accent: due status in every column except Waiting; waiting age in Wa
   assert.strictEqual(due("backlog", "2026-12-15").color, "#2AA876");
   assert.strictEqual(due("now", null).key, "none");
   assert.strictEqual(due("now", null).color, "#8A968F");
-  assert.strictEqual(due("done", false).key, "none");
+  assert.strictEqual(due("done", false).key, "done");
+  assert.strictEqual(due("done", false).color, "#8A968F");
+  assert.strictEqual(due("done", false).label, "Done");
+  const doneLate = due("done", "2026-11-01");
+  assert.strictEqual(doneLate.key, "done");
+  assert.notStrictEqual(doneLate.label, "Overdue");
+  const doneCard = K.planToCard(plan({ id: "PD", name: "Finished", column: "done", tasks: [{ id: "T1", title: "A", due: "2026-11-01", status: "notStarted" }] }), TODAY);
+  assert.strictEqual(doneCard.overdue, false, "Done cards have no overdue flag");
   // overdue wins over a later open to-do
   const mixed = K.accentForCard(K.planToCard(plan({ id: "P", name: "X", column: "now", tasks: [
     { id: "T1", title: "Late", due: "2026-11-01", status: "notStarted" },
@@ -293,6 +300,85 @@ t("K16 schema_version stays 1; a v2 file is still refused", () => {
 t("K17 columns display names include Waiting on others, never a bare Waiting label helper", () => {
   assert.strictEqual(K.COLUMNS.find(c => c.id === "waiting").label, "Waiting on others");
   assert.deepStrictEqual(K.COLUMNS.map(c => c.id), ["now", "next", "waiting", "backlog", "done"]);
+});
+
+t("K18 import refuses over-length fields, empty or long to-dos, and email assignees, all or nothing (M2)", () => {
+  const base = () => ({
+    notice: "Restricted - Internal Use Only",
+    cards: [{
+      id: "PLAN-OK", project: "Valid plan", account: "Acme Fab", column: "now", order: 0,
+      todos: [{ id: "T1", text: "A short to-do", status: "open" }]
+    }]
+  });
+  const good = K.importKanbanJson(base(), emptyStore(), NOW, TODAY);
+  assert.ok(good.store);
+  assert.strictEqual(good.store.plans.length, 1);
+  const longAcct = base(); longAcct.cards[0].account = "A".repeat(81);
+  const r1 = K.importKanbanJson(longAcct, emptyStore(), NOW, TODAY);
+  assert.ok(!r1.store);
+  assert.ok(r1.rejects.some(x => /account is too long/.test(x)));
+  const longTodo = base(); longTodo.cards[0].todos[0].text = "A".repeat(256);
+  const r2 = K.importKanbanJson(longTodo, emptyStore(), NOW, TODAY);
+  assert.ok(!r2.store);
+  assert.ok(r2.rejects.length);
+  const emptyTodo = base(); emptyTodo.cards[0].todos[0].text = "";
+  const r3 = K.importKanbanJson(emptyTodo, emptyStore(), NOW, TODAY);
+  assert.ok(!r3.store);
+  const mail = base(); mail.cards[0].todos[0].assignees = ["someone@contoso.example"];
+  const r4 = K.importKanbanJson(mail, emptyStore(), NOW, TODAY);
+  assert.ok(!r4.store);
+  assert.ok(r4.rejects.some(x => /email/i.test(x)));
+});
+
+t("K19 example:true files are refused on import, and an example export is stamped so a real store will not take it (M3)", () => {
+  const raw = { example: true, plans: [plan({ id: "PLAN-A", name: "Accounts", column: "now", tasks: [{ id: "T1", title: "A", status: "notStarted" }] })] };
+  const r = K.importKanbanJson(raw, emptyStore(), NOW, TODAY);
+  assert.ok(!r.store);
+  assert.ok(r.rejects.some(x => /EXAMPLE DATA/.test(x)));
+  const st = R.readStore(Object.assign({ schema_version: 1, updated_at: NOW, example: true }, { plans: raw.plans }));
+  const out = K.exportKanbanJson(Object.assign(st, { example: true }), TODAY);
+  assert.strictEqual(out.example, true);
+  const back = K.importKanbanJson(out, emptyStore(), NOW, TODAY);
+  assert.ok(!back.store);
+});
+
+t("K20 seed import sets Today's one thing from the payload, never from hardcoded repo text (M4)", () => {
+  const card = { id: "PLAN-NW3", project: "Northwind Plant 3", account: "Northwind Example", column: "now", todos: [{ id: "T1", text: "Mark up sheet 3", status: "open" }] };
+  const direct = K.importKanbanJson({ cards: [card], today_one_thing: { card_id: "PLAN-NW3", reason: "Send the riser markup today.", set_on: TODAY } }, emptyStore(), NOW, TODAY);
+  assert.ok(direct.store);
+  assert.strictEqual(direct.store.today_one_thing.card_id, "PLAN-NW3");
+  assert.strictEqual(direct.store.today_one_thing.reason, "Send the riser markup today.");
+  const def = K.importKanbanJson({ cards: [card], today_one_thing_default: { card_id: "PLAN-NW3", reason: "Feature this card today." } }, emptyStore(), NOW, TODAY);
+  assert.strictEqual(def.store.today_one_thing.card_id, "PLAN-NW3");
+  assert.strictEqual(def.store.today_one_thing.reason, "Feature this card today.");
+  const noteId = K.importKanbanJson({ cards: [card], today_one_thing_card_id: "PLAN-NW3", today_one_thing_note: "A note from the file." }, emptyStore(), NOW, TODAY);
+  assert.strictEqual(noteId.store.today_one_thing.card_id, "PLAN-NW3");
+  assert.strictEqual(noteId.store.today_one_thing.reason, "A note from the file.");
+  const noteOnly = K.importKanbanJson({ cards: [card], today_one_thing_note: "Pick a card for today." }, emptyStore(), NOW, TODAY);
+  assert.ok(noteOnly.store);
+  assert.ok(!noteOnly.store.today_one_thing || !noteOnly.store.today_one_thing.card_id);
+  assert.ok(noteOnly.needsOneThing && noteOnly.needsOneThing.needsPick);
+  assert.strictEqual(noteOnly.needsOneThing.reason, "Pick a card for today.");
+  const custom = { card_id: "PLAN-OTHER", reason: "Already chosen.", set_on: TODAY };
+  const st = R.readStore({ schema_version: 1, updated_at: NOW, today_one_thing: custom, plans: [plan({ id: "PLAN-OTHER", name: "Other", column: "now", tasks: [{ id: "T9", title: "Keep", status: "notStarted" }] }), plan({ id: "PLAN-NW3", name: "Northwind Plant 3", column: "now", tasks: [{ id: "T1", title: "A", status: "notStarted" }] })] });
+  const keep = K.importKanbanJson({ cards: [card], today_one_thing: { card_id: "PLAN-NW3", reason: "Send the riser markup today." } }, st, NOW, TODAY);
+  assert.strictEqual(keep.store.today_one_thing.card_id, "PLAN-OTHER", "a user-chosen one thing is not overwritten");
+});
+
+t("K21 new locked / example / seed copy uses two spaces after sentences", () => {
+  assert.ok(K.wordingOk(K.COPY.lockedStrip) && K.wordingOk(K.COPY.lockedEdit) && K.wordingOk(K.COPY.unlockFirst));
+  assert.ok(K.wordingOk(K.COPY.exampleExport) && K.wordingOk(K.COPY.exampleImport));
+  assert.strictEqual(K.COPY.unlockFirst, "Unlock first (File → Encryption…).");
+  assert.ok(/Unlock to see your cards/.test(K.COPY.lockedStrip));
+});
+
+t("K22 readStore keeps kanban_seed_imported_at, and import records seed dates (L2)", () => {
+  const r = K.importKanbanJson({ generated: "2026-11-10T12:00:00-06:00", cards: [{ id: "PLAN-NW3", project: "Northwind Plant 3", column: "now", todos: [{ id: "T1", text: "Mark up sheet 3", status: "open" }] }] }, emptyStore(), NOW, TODAY);
+  assert.strictEqual(r.store.kanban_seed_generated, "2026-11-10T12:00:00-06:00");
+  assert.strictEqual(r.store.kanban_seed_imported_at, NOW);
+  const s = R.readStore(r.store);
+  assert.strictEqual(s.kanban_seed_generated, "2026-11-10T12:00:00-06:00");
+  assert.strictEqual(s.kanban_seed_imported_at, NOW);
 });
 
 console.log(fail ? `FAILED ${fail}/${n}` : `ALL ${n} PASSED`);

@@ -28,9 +28,9 @@ with sync_playwright() as p:
     pg.goto((SRC / "index.html").as_uri() + Q(view="focus")); pg.wait_for_selector(".sq")
     pg.click('.tab[data-view="projects"]'); pg.wait_for_selector(".ptable")
     heads = pg.eval_on_selector_all(".pgroup h3", "e => e.map(x => x.firstChild.textContent + x.childNodes[2].textContent)")
-    check(len(heads) == 6 and "source of truth" in pg.inner_text(".projhead") and "EXAMPLE DATA" in pg.inner_text(".projasof"), f"Projects: plan › bucket groups, 'source of truth', EXAMPLE DATA ({len(heads)})")
+    check(len(heads) == 11 and "source of truth" in pg.inner_text(".projhead") and "EXAMPLE DATA" in pg.inner_text(".projasof"), f"Projects: plan › bucket groups, 'source of truth', EXAMPLE DATA ({len(heads)})")
     sq = pg.inner_text(".projsum").replace("\n", " ").upper()
-    check(all(x in sq for x in ["9 OPEN", "1 OVERDUE", "1 DUE TODAY", "4 IN PROGRESS", "2 UNASSIGNED"]), f"squares ({sq})")
+    check(all(x in sq for x in ["12 OPEN", "1 OVERDUE", "1 DUE TODAY", "4 IN PROGRESS", "2 UNASSIGNED"]), f"squares ({sq})")
     check(pg.evaluate("getComputedStyle(document.querySelector('.pgroup')).backgroundColor") == "rgb(18, 23, 30)", "on screen: underground dark surface")
     # owner picklist + free text, email refused
     check(pg.eval_on_selector_all("#proj-owners option", "e => e.map(x => x.value)") == ["Alex R.", "Chris T.", "Dana L.", "Jordan P.", "Priya M.", "Sam K."], "owner picklist")
@@ -67,7 +67,9 @@ with sync_playwright() as p:
     n, csv = dl(pg, ".projacts [data-act='exportProjects']"); csv = csv.decode("utf-8-sig")
     check(n == "dash-projects-2026-10-19.csv" and csv.splitlines()[0].startswith('"Plan Name","Task ID","Task Name","Bucket Name","Progress","Priority","Assigned To"') and '"Walk the riser","Design","Completed","Important","Dana L."' in csv and '"Print layout","Print layout; Walk floors 1-3"' in csv, "Export CSV: Planner columns, the new task, checklist columns")
     n, xb = dl(pg, ".projacts [data-act='exportProjectsXlsx']"); xp = pathlib.Path(tempfile.mkdtemp()) / n; xp.write_bytes(xb); z = zipfile.ZipFile(xp)
-    check(n == "dash-projects-2026-10-19.xlsx" and z.testzip() is None and "xl/worksheets/sheet3.xml" in z.namelist() and 'name="Pilot Example"' in z.read("xl/workbook.xml").decode() and "Walk the riser" in z.read("xl/worksheets/sheet3.xml").decode(), "Export xlsx: valid workbook, one sheet per plan")
+    sheets = [nm for nm in z.namelist() if nm.startswith("xl/worksheets/sheet") and nm.endswith(".xml")]
+    xlsx_has_task = any("Walk the riser" in z.read(nm).decode() for nm in sheets)
+    check(n == "dash-projects-2026-10-19.xlsx" and z.testzip() is None and len(sheets) >= 8 and 'name="Pilot Example"' in z.read("xl/workbook.xml").decode() and xlsx_has_task, "Export xlsx: valid workbook, one sheet per plan")
     n, gj = dl(pg, ".projacts [data-act='exportProjectsGraph']"); g = json.loads(gj)
     pl = [x for x in g["plans"] if x["plannerPlan"]["title"] == "Pilot Example"][0]
     check(n == "dash-projects-2026-10-19-graph.json" and pl["plannerPlan"]["@odata.type"] == "#microsoft.graph.plannerPlan" and [x["name"] for x in pl["plannerBuckets"]] == ["To do", "Design"] and pl["plannerTasks"][0]["priority"] == 3 and pl["plannerTasks"][0]["percentComplete"] == 100 and [c["title"] for c in pl["plannerTaskDetails"][0]["checklist"].values()] == ["Print layout", "Walk floors 1-3"], "Export Graph JSON: plannerPlan / Buckets / Tasks / TaskDetails")

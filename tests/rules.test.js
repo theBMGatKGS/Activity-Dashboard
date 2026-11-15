@@ -375,7 +375,7 @@ t("K7 merge: the feed replaces the snapshot's event with the same id; snapshot-o
 const PJS = (() => { const w = {}; new Function("window", fs.readFileSync(path.join(__dirname, "../examples/example-projects.js"), "utf8"))(w); return w.DASH_EXAMPLE_PROJECTS; })();
 // The optional Planner export feed (rev 1 contract) built from the example store: checklist as counts, generated_at.
 const PJX = { schema_version: 1, generated_at: PJS.updated_at, source: "planner-export", plans: PJS.plans.map(p => ({ id: p.id, name: p.name, buckets: p.buckets, tasks: p.tasks.map(t => { const o = Object.assign({}, t); delete o.notes; o.checklist = t.checklist.length ? { done: t.checklist.filter(c => c.done).length, total: t.checklist.length } : undefined; return o; }) })) };
-t("P1 example projects load with no rejects; 2 plans, 10 tasks", () => { const p = R.readProjects(clone(PJX)); assert.deepStrictEqual(p.rejects, []); assert.strictEqual(p.plans.length, 2); assert.strictEqual(p.plans.flatMap(x => x.tasks).length, 10); });
+t("P1 example projects load with no rejects; 7 plans, 14 tasks", () => { const p = R.readProjects(clone(PJX)); assert.deepStrictEqual(p.rejects, []); assert.strictEqual(p.plans.length, 7); assert.strictEqual(p.plans.flatMap(x => x.tasks).length, 14); });
 t("P2 schema_version / generated_at / plans enforced", () => {
   assert.throws(() => R.readProjects({ ...clone(PJX), schema_version: 2 }), /schema_version/);
   assert.throws(() => R.readProjects({ ...clone(PJX), generated_at: "2026-10-19 06:45" }), /generated_at/);
@@ -389,15 +389,15 @@ t("P4 bad status, dates, percent, duplicate id rejected with reasons", () => {
   assert.ok(p.rejects.some(r => /status/.test(r)) && p.rejects.some(r => /due must be/.test(r)) && p.rejects.some(r => /percent/.test(r)) && p.rejects.some(r => /repeated/.test(r)) && p.rejects.some(r => /before start/.test(r))); });
 t("P5 rows: completed hidden by default, due words, sort by plan → bucket order → due", () => {
   const p = R.readProjects(clone(PJX)), rows = R.projectRows(p, { today: "2026-10-19" }), by = id => rows.find(r => r.id === id);
-  assert.ok(!by("PT-7")); assert.strictEqual(R.projectRows(p, { today: "2026-10-19", showCompleted: true }).length, 10);
+  assert.ok(!by("PT-7") && !by("PT-DN")); assert.strictEqual(R.projectRows(p, { today: "2026-10-19", showCompleted: true }).length, 14);
   assert.strictEqual(by("PT-1").dueWord, "Overdue"); assert.strictEqual(by("PT-2").dueWord, "Today"); assert.strictEqual(by("PT-4").dueWord, "This week"); assert.strictEqual(by("PT-5").dueWord, "No date"); assert.strictEqual(by("PT-6").dueWord, "Later");
-  assert.deepStrictEqual(rows.map(r => r.id), ["PT-1", "PT-2", "PT-3", "PT-4", "PT-5", "PT-8", "PT-6", "PT-9", "PT-10"]);
-  assert.deepStrictEqual(R.projectSummary(rows), { total: 9, overdue: 1, today: 1, inProgress: 4, notStarted: 5, completed: 0, unassigned: 2 }); });
+  assert.deepStrictEqual(rows.map(r => r.id), ["PT-1", "PT-2", "PT-3", "PT-4", "PT-5", "PT-8", "PT-6", "PT-9", "PT-10", "PT-W6", "PT-W10", "PT-W2"]);
+  assert.deepStrictEqual(R.projectSummary(rows), { total: 12, overdue: 1, today: 1, inProgress: 4, notStarted: 8, completed: 0, unassigned: 2 }); });
 t("P6 local owner wins over Planner; '' clears; owner filter (multi-assignee, case-insensitive, (unassigned))", () => {
   const p = R.readProjects(clone(PJX)), o = { "PT-3": "Priya M.", "PT-1": "" };
   const rows = R.projectRows(p, { today: "2026-10-19", owners: o });
   assert.strictEqual(rows.find(r => r.id === "PT-3").owner, "Priya M."); assert.ok(rows.find(r => r.id === "PT-3").ownerLocal); assert.strictEqual(rows.find(r => r.id === "PT-1").owner, "");
-  assert.deepStrictEqual(R.projectRows(p, { today: "2026-10-19", owners: o, owner: "priya m." }).map(r => r.id), ["PT-3", "PT-4"]);
+  assert.deepStrictEqual(R.projectRows(p, { today: "2026-10-19", owners: o, owner: "priya m." }).map(r => r.id), ["PT-3", "PT-4", "PT-W10"]);
   assert.deepStrictEqual(R.projectRows(p, { today: "2026-10-19", owner: "Dana L." }).map(r => r.id), ["PT-8", "PT-6"]);
   assert.deepStrictEqual(R.projectRows(p, { today: "2026-10-19", owners: o, owner: "(unassigned)" }).map(r => r.id), ["PT-1", "PT-10"]);
   assert.deepStrictEqual(R.projectRows(p, { today: "2026-10-19", planId: "PLAN-B" }).map(r => r.id), ["PT-9", "PT-10"]); });
@@ -408,12 +408,12 @@ t("P7 owner picklist: config + Planner assignees + typed names, de-duplicated, n
 t("P8 CSV: header, owner source, formula-safe cells", () => {
   const b = clone(PJX); b.plans[0].tasks[2].title = "=HYPERLINK(1)"; const p = R.readProjects(b);
   const csv = R.projectsCSV(R.projectRows(p, { today: "2026-10-19", owners: { "PT-3": "Sam K." } })), lines = csv.trim().split("\r\n");
-  assert.strictEqual(lines[0], R.PROJ_CSV_COLS.join(",")); assert.strictEqual(lines.length, 10);
+  assert.strictEqual(lines[0], R.PROJ_CSV_COLS.join(",")); assert.strictEqual(lines.length, 13);
   const l3 = lines.find(l => l.includes('"PT-3"')); assert.ok(l3.includes(`"'=HYPERLINK(1)"`) && l3.includes('"Sam K.","dashboard"'), l3);
   assert.ok(lines.find(l => l.includes('"PT-1"')).includes('"Jordan P.","planner","In progress",50')); });
 // ---------- 00.07.000 rev 2: store (source of truth) + Planner-ready exports (S-series) ----------
 const ST = () => R.readStore(clone(PJS));
-t("S1 example store loads: 2 plans, 10 tasks, checklists as items", () => { const s = ST(); assert.deepStrictEqual(s.rejects, []); assert.strictEqual(s.plans.flatMap(p => p.tasks).length, 10); assert.strictEqual(s.plans[0].tasks[0].checklist.length, 3); });
+t("S1 example store loads: 7 plans, 14 tasks, checklists as items", () => { const s = ST(); assert.deepStrictEqual(s.rejects, []); assert.strictEqual(s.plans.length, 7); assert.strictEqual(s.plans.flatMap(p => p.tasks).length, 14); assert.strictEqual(s.plans[0].tasks[0].checklist.length, 3); });
 t("S2 store schema enforced; bad tasks skipped with reasons", () => {
   assert.throws(() => R.readStore({ ...clone(PJS), schema_version: 2 }), /schema_version/); assert.throws(() => R.readStore({ ...clone(PJS), updated_at: "yesterday" }), /updated_at/);
   const b = clone(PJS); b.plans[0].tasks[0].assignees = ["x@contoso.example"]; b.plans[0].tasks[1].bucketId = "NOPE"; b.plans[0].tasks[2].checklist = [{ id: "c", title: "", done: false }];
@@ -434,7 +434,7 @@ t("S4 Planner CSV: Planner's export columns, BOM, US dates, Late, checklist colu
   const s = ST(); s.plans[1].tasks[0].title = "=CMD()"; const csv = R.plannerCSV(s, "PLAN-B", "2026-10-21"), L = csv.replace(/^\ufeff/, "").trim().split("\r\n");
   assert.ok(csv.startsWith("\ufeff")); assert.strictEqual(L[0], R.PLANNER_COLS.map(c => `"${c}"`).join(",")); assert.strictEqual(L.length, 3);
   assert.ok(L[1].startsWith(`"PT-9","'=CMD()","Design","In progress","Medium","Alex R.","10/5/2026","10/20/2026","True"`), L[1]);
-  const all = R.plannerCSV(ST(), null, "2026-10-19").replace(/^\ufeff/, "").trim().split("\r\n"); assert.ok(all[0].startsWith('"Plan Name","Task ID"')); assert.strictEqual(all.length, 11);
+  const all = R.plannerCSV(ST(), null, "2026-10-19").replace(/^\ufeff/, "").trim().split("\r\n"); assert.ok(all[0].startsWith('"Plan Name","Task ID"')); assert.strictEqual(all.length, 15);
   assert.ok(all.find(l => l.includes('"PT-1"')).includes('"Pull drawings","Pull drawings; Mark up risers; Send to team"')); });
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 t("S5 Graph JSON: writable Graph fields only, x_ hints, GUID checklist keys, no orderHint, due dates at local midnight", () => {
@@ -456,14 +456,14 @@ t("S5 Graph JSON: writable Graph fields only, x_ hints, GUID checklist keys, no 
   assert.strictEqual(R.plannerGraph(ST()).plans[0].plannerTasks.find(t => t.x_localId === "PT-7").percentComplete, 100); });
 t("S6 xlsx: valid stored zip (CRC, central directory), one sheet per plan, inline strings, formula-safe", () => {
   const s = ST(); s.plans[0].tasks[0].title = "=HYPERLINK(1)"; const x = R.plannerXlsx(s, null, "2026-10-19"), b = Buffer.from(x.bytes);
-  assert.deepStrictEqual(x.sheets, ["Accounts", "Example Retrofit"]); assert.strictEqual(b.readUInt32LE(0), 0x04034b50); assert.strictEqual(b.readUInt32LE(b.length - 22), 0x06054b50);
-  const n = b.readUInt16LE(b.length - 12), cdOff = b.readUInt32LE(b.length - 6); assert.strictEqual(n, 6);
+  assert.deepStrictEqual(x.sheets, ["Accounts", "Example Retrofit", "Waiting two-day pack", "Waiting six-day pack", "Waiting ten-day pack", "Backlog template pack", "Done trip booking"]); assert.strictEqual(b.readUInt32LE(0), 0x04034b50); assert.strictEqual(b.readUInt32LE(b.length - 22), 0x06054b50);
+  const n = b.readUInt16LE(b.length - 12), cdOff = b.readUInt32LE(b.length - 6); assert.strictEqual(n, 11);
   let o = cdOff; const names = []; for (let i = 0; i < n; i++) { const nl = b.readUInt16LE(o + 28), lo = b.readUInt32LE(o + 42), crc = b.readUInt32LE(o + 16), sz = b.readUInt32LE(o + 20); const nm = b.slice(o + 46, o + 46 + nl).toString(); names.push(nm);
     const lnl = b.readUInt16LE(lo + 26), data = b.slice(lo + 30 + lnl, lo + 30 + lnl + sz); assert.strictEqual(R.crc32(data), crc, nm); if (nm === "xl/worksheets/sheet1.xml") { const xml = data.toString(); assert.ok(xml.includes("<t xml:space=\"preserve\">Task ID</t>") && xml.includes("'=HYPERLINK(1)") && !xml.includes(">=HYPERLINK")); } o += 46 + nl; }
-  assert.deepStrictEqual(names, ["[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"]);
+  assert.deepStrictEqual(names, ["[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml", "xl/worksheets/sheet3.xml", "xl/worksheets/sheet4.xml", "xl/worksheets/sheet5.xml", "xl/worksheets/sheet6.xml", "xl/worksheets/sheet7.xml"]);
   assert.strictEqual(R.plannerXlsx(s, "PLAN-B").sheets.length, 1); });
 t("S7 optional import: Planner export feed into the store; existing ids kept; no duplicates", () => {
-  const f = R.readProjects(clone(PJX)), empty = R.storeFromFeed(f, null, "2026-10-20T08:00:00Z"); assert.strictEqual(empty.added, 10); assert.deepStrictEqual(R.readStore(empty.store).rejects, []);
+  const f = R.readProjects(clone(PJX)), empty = R.storeFromFeed(f, null, "2026-10-20T08:00:00Z"); assert.strictEqual(empty.added, 14); assert.deepStrictEqual(R.readStore(empty.store).rejects, []);
   const s = ST(); s.plans[0].tasks[0].title = "Mine"; const again = R.storeFromFeed(f, s, "2026-10-20T08:00:00Z"); assert.strictEqual(again.added, 0); assert.strictEqual(again.store.plans[0].tasks[0].title, "Mine"); });
 // ---------- 00.08.000 pinned Front and center strip + Import project JSON ----------
 const PIF = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/example-project-import.json"), "utf8"));

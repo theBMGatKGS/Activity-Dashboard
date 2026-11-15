@@ -48,6 +48,22 @@ def accent_of(pg, plan_id, root=""):
       return { col: el.dataset.col, border: cs.borderLeftColor, tag: (el.querySelector('.kb-card-tag') || {}).textContent, title: (el.querySelector('.kb-card-title') || {}).textContent, accent: cs.getPropertyValue('--kanban-accent').trim() };
     }""", [plan_id, root])
 
+def synth_drop(pg, card_id, dest_col, root="#view-kanban"):
+    """Drive the board's native dragstart/dragover/drop path with a synthetic DataTransfer. No movePlanToColumn."""
+    return pg.evaluate("""([id, dest, root]) => {
+      const card = document.querySelector(root + ' .kb-card[data-id="' + id + '"]');
+      const col = document.querySelector(root + ' .kb-col[data-col="' + dest + '"] .kb-col-body')
+        || document.querySelector(root + ' [data-col="' + dest + '"]');
+      if (!card || !col) return { ok: false, reason: 'missing ' + (!card ? 'card' : 'col') };
+      const dt = new DataTransfer();
+      dt.setData('text/plain', id);
+      const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+      fire(card, 'dragstart');
+      fire(col, 'dragover');
+      const dropped = fire(col, 'drop');
+      return { ok: true, dropped: dropped };
+    }""", [card_id, dest_col, root])
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
@@ -68,13 +84,36 @@ with sync_playwright() as p:
     check(labels == ["Now", "Next", "Waiting on others"] and set(rails) == {"Backlog", "Done"}, f"tab: three open columns and Backlog/Done rails ({labels}, {rails})")
     check(pg.query_selector("#view-kanban .kb-card[data-id='PLAN-A']") is not None and pg.query_selector("#view-kanban .kb-card[data-id='PLAN-B']") is not None, "example cards PLAN-A and PLAN-B are on the board")
     ban = pg.inner_text("#view-kanban .kb-banner") if pg.query_selector("#view-kanban .kb-banner") else ""
-    check("Today's one thing" in ban and "Accounts" in ban and "Send the riser markup today." in ban, f"fictional one-thing banner ({ban[:120]})")
+    check("TODAY'S ONE THING" in ban.upper() and "Accounts" in ban and "Send the riser markup today." in ban, f"fictional one-thing banner with kicker ({ban[:160]})")
+    check(pg.query_selector("#view-kanban .kb-kicker") is not None, "banner has the TODAY'S ONE THING kicker")
     updated = pg.inner_text("#view-kanban .kb-updated")
     check(updated.startswith("Updated ") and any(z in updated for z in ("CT", "CST", "CDT")), f"last-refreshed labelled CT ({updated})")
+    check(any(w in updated for w in ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")) and ("/" in updated or "," in updated), f"Updated label includes weekday+date when the save was not today ({updated})")
     leg = pg.inner_text("#view-kanban .kb-legend")
     check(all(x in leg for x in ("Overdue", "Due soon", "Due later", "No date", "Waiting 0–3d", "Waiting 4–7d", "Waiting 8+d")), f"legend lists due status and waiting age ({leg})")
     acc = accent_of(pg, "PLAN-A", "#view-kanban")
     check(acc and acc["border"] == OVERDUE_RGB and acc["tag"] == "Overdue" and "#E54D2E" in (acc["accent"] or "").upper(), f"PLAN-A overdue accent uses the fail red ({acc})")
+    check(pg.query_selector("#view-kanban .kb-col[data-col='now'] .kb-col-add") is not None, "Now header has a + button")
+    check("Next:" in (pg.inner_text("#view-kanban .kb-card[data-id='PLAN-A']") or ""), "next action uses a Next: prefix")
+    check(pg.query_selector("#view-kanban .kb-col .kb-drop") is None, "dashed drop boxes show only in empty columns (example columns have cards)")
+    check(pg.query_selector("#view-kanban .kb-card[data-id='PLAN-W2']") is not None and pg.query_selector("#view-kanban .kb-card[data-id='PLAN-W6']") is not None and pg.query_selector("#view-kanban .kb-card[data-id='PLAN-W10']") is not None, "example data fills Waiting with 2/6/10-day cards (as of the example date)")
+    ages = pg.evaluate("""() => {
+      const today = '2026-10-19';
+      return ['PLAN-W2','PLAN-W6','PLAN-W10'].map(id => {
+        const p = DASH.app.state.projStore.plans.find(x => x.id === id);
+        const a = DASH.kanban.accentForCard(DASH.kanban.planToCard(p, today), today);
+        return { id, key: a.key, color: a.color, label: a.label };
+      });
+    }""")
+    check(ages and ages[0]["key"] == "wait-new" and ages[1]["key"] == "wait-mid" and ages[2]["key"] == "wait-long", f"waiting ages 2/6/10 days as of 2026-10-19 ({ages})")
+    waiton = pg.evaluate("getComputedStyle(document.querySelector('#view-kanban .kb-waiton-acc') || document.createElement('div')).color")
+    check(waiton not in ("", "rgba(0, 0, 0, 0)"), f"Waiting-on line is styled ({waiton})")
+    pg.click('#view-kanban [data-kb=rail][data-col=done]'); pg.wait_for_selector("#view-kanban .kb-card[data-id='PLAN-DN']")
+    dn = accent_of(pg, "PLAN-DN", "#view-kanban")
+    check(dn and dn["tag"] == "Done" and (dn["accent"] or "").upper().find("8A968F") >= 0, f"Done card uses the muted accent, not Overdue ({dn})")
+    pg.click('#view-kanban [data-kb=rail][data-col=backlog]'); pg.wait_for_selector("#view-kanban .kb-card[data-id='PLAN-BL']")
+    check("Needs clustering" in pg.inner_text("#view-kanban .kb-card[data-id='PLAN-BL']"), "example Backlog card shows Needs clustering")
+    pg.click('#view-kanban [data-kb=rail][data-col=waiting]'); pg.wait_for_selector("#view-kanban .kb-card[data-id='PLAN-W2']")
     # wording of canned copy
     Kcopy = pg.evaluate("() => DASH.kanban.COPY")
     check(all(pg.evaluate("s => DASH.kanban.wordingOk(s)", Kcopy[k]) for k in ("allDoneToast", "bannerEmpty", "bannerMissing", "firstRun")), "banner / first-run / all-done copy uses two spaces after periods")
@@ -104,26 +143,12 @@ with sync_playwright() as p:
     tmsg = pg.inner_text("#toast") if pg.query_selector("#toast") else ""
     check(("pricing" in tmsg or "dollar" in tmsg) and pg.evaluate("!DASH.app.state.projStore.plans.some(p => (p.name||'').includes('Bid') || (p.name||'').includes('$'))"), f"money in a card title is refused ({tmsg[:80]})")
 
-    # example drag does not persist across reload
+    # example drag does not persist across reload (real drop path only)
     before_col = pg.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-A').column")
-    src = pg.locator("#view-kanban .kb-card[data-id='PLAN-A']")
-    dst = pg.locator("#view-kanban .kb-col[data-col='next']")
-    try:
-        src.drag_to(dst, timeout=5000)
-    except Exception:
-        pass
+    sd = synth_drop(pg, "PLAN-A", "next", "#view-kanban")
     pg.wait_for_timeout(200)
     moved = pg.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-A').column")
-    if moved == before_col:
-        # native DnD can be flaky on file://; drive the same drop path
-        pg.evaluate("""() => {
-          const p = DASH.app.state.projStore.plans.find(x => x.id === 'PLAN-A');
-          DASH.kanban.movePlanToColumn(p, 'next', DASH.app.state.today, p.order);
-          return DASH.app.saveStore();
-        }""")
-        pg.wait_for_timeout(150)
-        moved = pg.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-A').column")
-    check(moved == "next", f"drag (or equivalent drop) moves PLAN-A Now → Next in memory ({moved})")
+    check(sd.get("ok") and moved == "next", f"synthetic drop moves PLAN-A Now → Next in memory ({moved}, {sd})")
     # confirm example isolation: nothing written to IDB
     check(pg.evaluate("DASH.db.getRaw('projectsStore')") is None, "example-mode Kanban edits are never stored")
     pg.reload(); pg.wait_for_selector("#view-kanban .kb-board, .tab[data-view=kanban]", timeout=15000)
@@ -139,6 +164,16 @@ with sync_playwright() as p:
     fc.value.set_files(str(FIX)); pg.wait_for_timeout(300)
     tmsg = pg.inner_text("#toast")
     check(("EXAMPLE DATA" in tmsg or "encrypted, unlocked" in tmsg or "not EXAMPLE" in tmsg) and pg.evaluate("DASH.app.state.projStore.plans.length") == n0 and pg.evaluate("!DASH.app.state.projStore.plans.some(p => p.id === 'PLAN-NW3')"), f"EXAMPLE DATA refuses Import Kanban JSON ({tmsg[:90]})")
+    # M3: Export is refused on EXAMPLE DATA (no download)
+    exported = False
+    try:
+        with pg.expect_download(timeout=2000) as dl:
+            pg.click('.mtop:has-text("File")'); pg.click("[data-act=exportKanbanJson]")
+        exported = True
+    except Exception:
+        exported = False
+    texp = pg.inner_text("#toast") if pg.query_selector("#toast") else ""
+    check((not exported) and ("EXAMPLE DATA" in texp or "not available" in texp), f"EXAMPLE DATA refuses Export Kanban JSON ({texp[:90]})")
     if SHOTS: pg.screenshot(path=str(SHOTS / "12000-1-kanban-tab.png"), full_page=True)
 
     # ---------- standalone kanban.html ----------
@@ -169,6 +204,14 @@ with sync_playwright() as p:
     upd = st.inner_text(".kb-updated")
     check(upd.startswith("Updated ") and any(z in upd for z in ("CT", "CST", "CDT")), f"standalone last-refreshed labelled CT ({upd})")
     check(st.evaluate("getComputedStyle(document.documentElement).backgroundColor") != "rgb(255, 255, 255)", "standalone on-screen theme is dark")
+    check(st.query_selector("details.kb-menu-wrap") is not None and "Menu" in (st.inner_text("details.kb-menu-wrap summary") or st.inner_text("details.kb-menu-wrap")), "standalone header uses a small Menu instead of four buttons")
+    st.set_viewport_size({"width": 1920, "height": 1080}); st.wait_for_timeout(100)
+    width = st.evaluate("""() => {
+      const m = document.querySelector('main');
+      const r = m.getBoundingClientRect();
+      return { max: getComputedStyle(m).maxWidth, w: Math.round(r.width) };
+    }""")
+    check(width["max"] in ("none", "0px") or (isinstance(width["w"], int) and width["w"] >= 1800), f"standalone main is not capped at 1440 px ({width})")
     st.close()
     check(not reqs, f"no network requests to Planner or Graph ({reqs[:3]})")
     ctx.close()
@@ -237,19 +280,11 @@ with sync_playwright() as p:
     wacc = accent_of(mac, "PLAN-WAIT", "#view-kanban")
     check(wacc and wacc["tag"] == "Waiting 12d" and wacc["border"] == OVERDUE_RGB, f"waiting age 12 days (8+) uses the red accent and a matching tag ({wacc})")
 
-    # drag Now → Next
-    src = mac.locator("#view-kanban .kb-card[data-id='PLAN-NOW']")
-    dst = mac.locator("#view-kanban .kb-col[data-col='next']")
-    try:
-        src.drag_to(dst, timeout=5000)
-    except Exception:
-        pass
+    # drag Now → Next (real drop path only)
+    sd = synth_drop(mac, "PLAN-NOW", "next", "#view-kanban")
     mac.wait_for_timeout(250)
-    if mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column") != "next":
-        mac.evaluate("""() => { const p = DASH.app.state.projStore.plans.find(x => x.id === 'PLAN-NOW'); DASH.kanban.movePlanToColumn(p, 'next', DASH.app.state.today, p.order); return DASH.app.saveStore(); }""")
-        mac.wait_for_timeout(250)
     mac.evaluate("DASH.app.flush()"); mac.wait_for_timeout(200)
-    check(mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column") == "next", "drag Now → Next updates the store")
+    check(sd.get("ok") and mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column") == "next", f"synthetic drop Now → Next updates the store ({sd})")
 
     # Projects shows the plan and the column chip
     mac.click('.tab[data-view="projects"]'); mac.wait_for_selector(".pgroup, .ptable")
@@ -279,16 +314,19 @@ with sync_playwright() as p:
     stand.reload(); stand.wait_for_selector(".kb-card[data-id='PLAN-NOW']")
     check(mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column") == "next" and stand.evaluate("document.querySelector('.kb-card[data-id=\"PLAN-NOW\"]').dataset.col") == "next", "reload: tab and standalone still agree (Next)")
 
-    # keyboard move persists (Next → Waiting)
+    # keyboard move persists (Next → Waiting) — native keydown only, no movePlanToColumn fallback
+    mac.click("#view-kanban .kb-card[data-id='PLAN-NOW']", position={"x": 8, "y": 8})
+    if mac.query_selector("#kbeditor"):
+        mac.keyboard.press("Escape"); mac.wait_for_timeout(150)
     mac.focus("#view-kanban .kb-card[data-id='PLAN-NOW']")
-    mac.keyboard.press("]"); mac.wait_for_timeout(300); mac.evaluate("DASH.app.flush()")
-    # if focus missed the card, fall back to the same keymap path
-    if mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column") != "waiting":
-        mac.evaluate("""() => { const p = DASH.app.state.projStore.plans.find(x => x.id === 'PLAN-NOW'); DASH.kanban.movePlanToColumn(p, 'waiting', DASH.app.state.today, p.order); return DASH.app.saveStore(); }""")
-        mac.wait_for_timeout(200); mac.evaluate("DASH.app.flush()")
+    focused = mac.evaluate("document.activeElement && document.activeElement.getAttribute('data-id')")
+    check(focused == "PLAN-NOW", f"keyboard target card is focused before ] ({focused})")
+    mac.keyboard.press("]"); mac.wait_for_timeout(400); mac.evaluate("DASH.app.flush()")
     col_w = mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column")
     since = mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').waiting_since")
-    check(col_w == "waiting" and since == "2026-11-13", f"keyboard / column move into Waiting sets waiting_since today ({col_w}, {since})")
+    check(col_w == "waiting" and since == "2026-11-13", f"native keyboard ] moves into Waiting and sets waiting_since today ({col_w}, {since})")
+    foc_after = mac.evaluate("document.activeElement && document.activeElement.getAttribute('data-id')")
+    check(foc_after == "PLAN-NOW", f"keyboard move keeps focus on the moved card ({foc_after})")
     mac.reload(); mac.wait_for_selector('.tab[data-view="kanban"]'); mac.click('.tab[data-view="kanban"]'); mac.wait_for_selector("#view-kanban .kb-board")
     # Waiting is an open column by default
     check(mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column") == "waiting" and mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').waiting_since") == "2026-11-13", "keyboard move into Waiting persists after reload")
@@ -336,6 +374,43 @@ with sync_playwright() as p:
     check(any("unencrypted" in m or "Restricted" in m for m in msgs), f"export asks first when the Data folder is encrypted ({msgs})")
     check("Restricted - Internal Use Only" in body and "PLAN-NOW" in body, "export JSON is labelled Restricted - Internal Use Only and round-trips a card")
 
+    # H4: board editor runs taskProblem and refuses a money title; the store is unchanged
+    mac.click('.tab[data-view="kanban"]'); mac.wait_for_selector("#view-kanban .kb-card[data-id='PLAN-NEXT']")
+    if mac.query_selector("#kbeditor"):
+        mac.keyboard.press("Escape"); mac.wait_for_timeout(100)
+    mac.locator("#view-kanban .kb-card[data-id='PLAN-NEXT'] .kb-card-title").click()
+    mac.wait_for_selector("#kbeditor #kb-name")
+    before_title = mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NEXT').tasks[0].title")
+    mac.fill("#kbeditor [data-kb=etitle]", MONEY)
+    mac.click("#kbeditor [data-kb=editsave]"); mac.wait_for_timeout(200)
+    err = mac.inner_text("#kb-err") if mac.query_selector("#kb-err") else ""
+    after_title = mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NEXT').tasks[0].title")
+    check(("pricing" in err or "dollar" in err) and after_title == before_title and mac.query_selector("#kbeditor") is not None, f"editor refuses a money to-do title and does not save ({err[:80]}, {after_title!r})")
+    mac.keyboard.press("Escape"); mac.wait_for_timeout(150)
+    check(mac.query_selector("#kbeditor") is None, "Escape closes the editor")
+
+    # M7: a redraw keeps unsaved editor typing
+    mac.locator("#view-kanban .kb-card[data-id='PLAN-NEXT'] .kb-card-title").click()
+    mac.wait_for_selector("#kbeditor #kb-notes")
+    mac.fill("#kb-notes", "Typed draft note")
+    mac.evaluate("DASH.app.render()")
+    mac.wait_for_timeout(80)
+    kept = mac.input_value("#kb-notes") if mac.query_selector("#kb-notes") else ""
+    check(kept == "Typed draft note", f"editor draft survives a redraw ({kept!r})")
+    mac.keyboard.press("Escape"); mac.wait_for_timeout(100)
+
+    # H3: main window is on Focus; a standalone edit is heard and applied
+    mac.click('.tab[data-view="focus"]'); mac.wait_for_timeout(200)
+    check(mac.evaluate("DASH.app.state.view") == "focus", "main window is on Focus before the standalone edit")
+    if stand.is_closed():
+        raise RuntimeError("standalone page closed before H3")
+    if stand.query_selector(".kb-card[data-id='PLAN-NEXT']") is None:
+        stand.reload(); stand.wait_for_selector(".kb-card[data-id='PLAN-NEXT']", timeout=20000)
+    sd3 = synth_drop(stand, "PLAN-NEXT", "now", "#view-kanban")
+    stand.wait_for_timeout(200); stand.evaluate("DASH.app.flush()")
+    mac.wait_for_function("() => (DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NEXT') || {}).column === 'now'", timeout=10000)
+    check(sd3.get("ok") and mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NEXT').column") == "now" and mac.evaluate("DASH.app.state.view") == "focus", f"main window on Focus hears the standalone move (PLAN-NEXT → now) ({sd3})")
+
     # sentinels must not leak into enc files or the IDB envelope
     names = sorted(os.listdir(data))
     check("projects-store.json.enc" in names and "projects-store.json" not in names, f"saved as projects-store.json.enc only ({names})")
@@ -346,17 +421,37 @@ with sync_playwright() as p:
     dec = mac.evaluate("(async () => { const f = await (await window.DASH_TEST_FS.getFileHandle('projects-store.json.enc')).getFile(); return await DASH.vault.decrypt(DASH.app.state.vault.key, DASH.app.state.vault.kr, await f.text(), 'projstore'); })()")
     check(all(s in dec for s in SENTS) and '"waiting_since"' in dec, "control: decrypted store holds the sentinels and waiting_since")
 
-    # Locked: no board titles, no plaintext write
+    # Locked: placeholder board only, no leaks, no editor, no mutation, no export
     before = (data / "projects-store.json.enc").read_text()
+    at0 = mac.evaluate("DASH.app.state.projStore.updated_at")
+    col0 = mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column")
     mac.click('.mtop:has-text("File")'); mac.click('[data-act="encryption"]'); mac.wait_for_selector("[data-v='lock']"); mac.click("[data-v='lock']"); mac.wait_for_timeout(200)
-    mac.click('.tab[data-view="kanban"]'); mac.wait_for_timeout(200)
-    hidden = mac.evaluate("""() => {
-      const t = document.querySelector('#view-kanban .kb-card-title');
-      if (!t) return { ok: false };
-      const cs = getComputedStyle(t);
-      return { ok: true, vis: cs.visibility, text: t.textContent, locked: document.querySelector('#view-kanban').classList.contains('kb-locked') || document.querySelector('#view-kanban .kb-root, #view-kanban').classList.contains('kb-locked') };
-    }""")
-    check(hidden and (hidden.get("vis") == "hidden" or hidden.get("text") == "••••" or hidden.get("locked")), f"locked: board titles are hidden ({hidden})")
+    mac.click('.tab[data-view="kanban"]'); mac.wait_for_selector("#view-kanban"); mac.wait_for_timeout(200)
+    board = mac.inner_html("#view-kanban")
+    leaks = [s for s in SENTS + [PLAN_NOW, PLAN_NEXT, TASK, REASON, "Acme Fab", "Contoso Fab", "Send the pack.", "Waiting Example", "Waiting on Alex"] if s and s in board]
+    check(not leaks, f"locked: board innerHTML has none of the sentinels or titles ({leaks[:3]})")
+    check(mac.query_selector("#view-kanban .kb-card") is None and mac.query_selector("#view-kanban .kb-card-title") is None, "locked: no card content is rendered")
+    check("Unlock to see your cards" in mac.inner_text("#view-kanban") or "locked" in mac.inner_text("#view-kanban").lower(), "locked: Unlock strip is shown")
+    # click should not open the editor
+    body = mac.query_selector("#view-kanban .kb-col-body") or mac.query_selector("#view-kanban")
+    body.click(position={"x": 20, "y": 20})
+    mac.wait_for_timeout(150)
+    check(mac.query_selector("#kbeditor") is None, "locked: clicking the board does not open the editor")
+    # write attempt must not mutate memory or updated_at
+    synth_drop(mac, "PLAN-NOW", "next", "#view-kanban")
+    mac.keyboard.press("]")
+    mac.wait_for_timeout(200)
+    check(mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NOW').column") == col0 and mac.evaluate("DASH.app.state.projStore.updated_at") == at0, "locked: drop and keyboard do not mutate the in-memory store or updated_at")
+    # export refused
+    exported = False
+    try:
+        with mac.expect_download(timeout=2000) as dl:
+            mac.click('.mtop:has-text("File")'); mac.click("[data-act=exportKanbanJson]")
+        exported = True
+    except Exception:
+        exported = False
+    tmsg = mac.inner_text("#toast") if mac.query_selector("#toast") else ""
+    check((not exported) and ("Unlock first" in tmsg or "unlock" in tmsg.lower()), f"locked: Export is refused ({tmsg[:90]})")
     after = (data / "projects-store.json.enc").read_text()
     check(after == before, "locked: no plaintext (or any) write to projects-store.json.enc")
     stand.close(); c.close(); b.close()

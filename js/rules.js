@@ -765,6 +765,7 @@
     const tot = readTodayOneThing(raw.today_one_thing); if (tot) out.today_one_thing = tot;
     if (raw.example === true) out.example = true;
     if (typeof raw.kanban_seed_generated === "string" && ISO_OFF.test(raw.kanban_seed_generated)) out.kanban_seed_generated = raw.kanban_seed_generated;
+    if (typeof raw.kanban_seed_imported_at === "string" && ISO_OFF.test(raw.kanban_seed_imported_at)) out.kanban_seed_imported_at = raw.kanban_seed_imported_at;
     return out;
   }
   function normTask(t) {

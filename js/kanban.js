@@ -18,13 +18,20 @@
     dropHere: "Drop a card here.",
     exportNotice: "Restricted - Internal Use Only",
     legendDue: "Due status: Overdue, Due soon, Due later, and No date.",
-    legendWait: "Waiting age: 0–3 days, 4–7 days, and 8+ days."
+    legendWait: "Waiting age: 0–3 days, 4–7 days, and 8+ days.",
+    lockedStrip: "The board is locked.  Unlock to see your cards.",
+    lockedEdit: "Locked.  Unlock to edit.",
+    unlockFirst: "Unlock first (File → Encryption…).",
+    exampleExport: "Export is not available on EXAMPLE DATA.",
+    exampleImport: "That file is EXAMPLE DATA and is not imported into a real store.",
+    seedCapture: "To Do capture is not live"
   };
   const ACCENT = {
     overdue: { key: "overdue", color: "#E54D2E", label: "Overdue" },
     soon: { key: "soon", color: "#E0A100", label: "Due soon" },
     later: { key: "later", color: "#2AA876", label: "Due later" },
-    none: { key: "none", color: "#8A968F", label: "No date" }
+    none: { key: "none", color: "#8A968F", label: "No date" },
+    done: { key: "done", color: "#8A968F", label: "Done" }
   };
   const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -103,7 +110,7 @@
       owner_or_waiting_on: plan.owner_or_waiting_on || "", notes: plan.notes || "",
       sources: plan.sources || [], waiting_since: plan.waiting_since || null,
       pinned: !!plan.pinned, todos, progress: { done: todos.length - open.length, total: todos.length },
-      needsClustering: todos.length === 0, overdue: open.some(x => x.overdue)
+      needsClustering: todos.length === 0, overdue: col !== "done" && open.some(x => x.overdue)
     };
     card.accent = accentForCard(card, today);
     return card;
@@ -122,6 +129,7 @@
   }
   function accentForCard(card, today) {
     const col = card && card.column;
+    if (col === "done") return ACCENT.done;
     if (col === "waiting") {
       const days = waitingAgeDays(card.waiting_since, today);
       if (days <= 3) return { key: "wait-new", color: "#4EA8FF", label: "Waiting " + days + "d", days };
@@ -192,7 +200,10 @@
   }
   function collectCardTexts(card) {
     const out = [card.project, card.account, card.one_thing_next, card.owner_or_waiting_on, card.notes];
-    (card.todos || []).forEach(t => { out.push(t.text, t.due, t.due_qualifier, t.source); });
+    (card.todos || []).forEach(t => {
+      out.push(t.text, t.due, t.due_qualifier, t.source);
+      (t.assignees || []).forEach(a => out.push(a));
+    });
     (card.sources || []).forEach(s => out.push(s));
     if (card.today_reason) out.push(card.today_reason);
     return out.filter(Boolean);
@@ -284,17 +295,62 @@
     if (col === "waiting" && card.waiting_since && DAY_RE.test(card.waiting_since)) plan.waiting_since = card.waiting_since;
   }
 
+  function readIncomingToday(raw, today) {
+    if (!raw || typeof raw !== "object") return null;
+    const fromObj = obj => {
+      if (!obj || typeof obj !== "object" || !obj.card_id || !ID_RE.test(obj.card_id)) return null;
+      return { card_id: obj.card_id, reason: String(obj.reason || "").slice(0, 200), set_on: (obj.set_on && DAY_RE.test(obj.set_on)) ? obj.set_on : today };
+    };
+    const direct = fromObj(raw.today_one_thing);
+    if (direct) return direct;
+    const def = fromObj(raw.today_one_thing_default);
+    if (def) {
+      if (!def.reason && typeof raw.today_one_thing_note === "string") def.reason = raw.today_one_thing_note.slice(0, 200);
+      return def;
+    }
+    const id = raw.today_one_thing_card_id || raw.today_one_thing_card;
+    const note = typeof raw.today_one_thing_note === "string" ? raw.today_one_thing_note.slice(0, 200) : "";
+    if (id && ID_RE.test(id)) return { card_id: id, reason: note, set_on: today };
+    if (note) return { card_id: null, reason: note, set_on: today, needsPick: true };
+    return null;
+  }
+  function isPreviousTodayDefault(existing, incoming) {
+    if (!existing || !existing.card_id) return true;
+    if (!incoming || !incoming.card_id) return false;
+    return existing.card_id === incoming.card_id && String(existing.reason || "") === String(incoming.reason || "");
+  }
+  function importFieldProblems(store) {
+    const drops = [];
+    if (!store || !Array.isArray(store.plans)) return drops;
+    const rules = R();
+    store.plans.forEach((p, i) => {
+      const at = "plan " + (i + 1);
+      if (typeof p.account === "string" && p.account.trim() && p.account.length > 80) drops.push(at + ": account is too long (80 max)");
+      if (typeof p.one_thing_next === "string" && p.one_thing_next.length > 200) drops.push(at + ": next action is too long (200 max)");
+      if (typeof p.notes === "string" && p.notes.length > 2000) drops.push(at + ": notes are too long (2000 max)");
+      if (typeof p.owner_or_waiting_on === "string" && p.owner_or_waiting_on.length > 200) drops.push(at + ": owner / waiting on is too long (200 max)");
+      const bIds = new Set((p.buckets || []).map(b => b.id));
+      (p.tasks || []).forEach((t, j) => {
+        if (rules.taskProblem) {
+          const e = rules.taskProblem(t, bIds);
+          if (e) drops.push(at + " task " + (j + 1) + ": " + e);
+        }
+      });
+    });
+    return drops;
+  }
   function importKanbanJson(raw, store, nowIso, today, opts) {
     opts = opts || {};
     const confirmPlanIds = new Set(opts.confirmPlanIds || []);
     const skipPlanIds = new Set(opts.skipPlanIds || []);
     if (!raw || typeof raw !== "object") return { store: null, rejects: ["Kanban JSON is not an object"] };
+    if (raw.example === true) return { store: null, rejects: [COPY.exampleImport] };
     const rejects = [];
     let cards = [];
     let incomingToday = null;
     if (Array.isArray(raw.cards)) {
       cards = raw.cards;
-      if (raw.today_one_thing && typeof raw.today_one_thing === "object") incomingToday = raw.today_one_thing;
+      incomingToday = readIncomingToday(raw, today);
     } else if (Array.isArray(raw.plans)) {
       cards = raw.plans.map(p => ({
         id: p.id, project: p.name, account: p.account, column: p.column, order: p.order,
@@ -302,7 +358,7 @@
         sources: p.sources, waiting_since: p.waiting_since,
         todos: (p.tasks || []).map(t => ({ id: t.id, text: t.title, due: t.due, due_qualifier: t.due_qualifier, status: t.status === "completed" ? "done" : (t.status || "open"), source: t.source, completedOn: t.completedOn, assignees: t.assignees }))
       }));
-      if (raw.today_one_thing) incomingToday = raw.today_one_thing;
+      incomingToday = readIncomingToday(raw, today);
     } else {
       return { store: null, rejects: ["Kanban JSON needs a cards array or a plans array"] };
     }
@@ -321,7 +377,7 @@
       if (e) rejects.push("today's one thing: " + e);
     }
     if (rejects.length) return { store: null, rejects, needsConfirm: null };
-    const out = store ? JSON.parse(JSON.stringify({ schema_version: 1, updated_at: store.updated_at, plans: store.plans, today_one_thing: store.today_one_thing })) : { schema_version: 1, updated_at: nowIso, plans: [] };
+    let out = store ? JSON.parse(JSON.stringify({ schema_version: 1, updated_at: store.updated_at, plans: store.plans, today_one_thing: store.today_one_thing })) : { schema_version: 1, updated_at: nowIso, plans: [] };
     const needsConfirm = [];
     cards.forEach((c, idx) => {
       if (skipPlanIds.has(c.id)) return;
@@ -343,17 +399,36 @@
       mergeTodos(p, c.todos || [], { dropUnmentioned: confirmPlanIds.has(c.id) });
     });
     if (needsConfirm.length) return { store: null, rejects: [], needsConfirm };
-    if (incomingToday && incomingToday.card_id && (!out.today_one_thing || !out.today_one_thing.card_id)) {
-      out.today_one_thing = { card_id: incomingToday.card_id, reason: String(incomingToday.reason || "").slice(0, 200), set_on: incomingToday.set_on || today };
+    if (incomingToday && incomingToday.card_id && isPreviousTodayDefault(out.today_one_thing, incomingToday)) {
+      const exists = out.plans.some(p => p.id === incomingToday.card_id);
+      if (exists) out.today_one_thing = { card_id: incomingToday.card_id, reason: String(incomingToday.reason || "").slice(0, 200), set_on: incomingToday.set_on || today };
     }
     out.updated_at = nowIso;
-    if (raw.generated) out.kanban_seed_generated = raw.generated;
-    return { store: out, rejects: [], needsConfirm: null, added: cards.length };
+    if (raw.generated) {
+      out.kanban_seed_generated = raw.generated;
+      out.kanban_seed_imported_at = nowIso;
+    }
+    const fieldErrs = importFieldProblems(out);
+    if (fieldErrs.length) return { store: null, rejects: fieldErrs, needsConfirm: null };
+    const rules = R();
+    if (rules.readStore) {
+      try {
+        const checked = rules.readStore(Object.assign({ schema_version: 1 }, out));
+        if (checked.rejects && checked.rejects.length) return { store: null, rejects: checked.rejects, needsConfirm: null };
+        if (out.today_one_thing) checked.today_one_thing = out.today_one_thing;
+        if (out.kanban_seed_generated) checked.kanban_seed_generated = out.kanban_seed_generated;
+        if (out.kanban_seed_imported_at) checked.kanban_seed_imported_at = out.kanban_seed_imported_at;
+        out = checked;
+      } catch (e) {
+        return { store: null, rejects: [e.message || String(e)], needsConfirm: null };
+      }
+    }
+    return { store: out, rejects: [], needsConfirm: null, added: cards.length, needsOneThing: (incomingToday && incomingToday.needsPick) ? incomingToday : null };
   }
 
   function exportKanbanJson(store, today) {
     const plans = (store && store.plans) || [];
-    return {
+    const out = {
       notice: COPY.exportNotice,
       generated: store && store.updated_at,
       today_one_thing: store && store.today_one_thing || null,
@@ -367,6 +442,8 @@
         };
       })
     };
+    if (store && store.example === true) out.example = true;
+    return out;
   }
 
   function wordingOk(s) {
@@ -381,6 +458,7 @@
     todoStatus, isOverdue, overdueLabel, normalizeDue,
     accentForCard, waitingAgeDays, movePlanToColumn,
     tickTodo, untickTodo, markTodoWaiting, markTodoOpen,
-    importKanbanJson, exportKanbanJson, wordingOk, addDays, diffDays
+    importKanbanJson, exportKanbanJson, wordingOk, addDays, diffDays,
+    readIncomingToday, importFieldProblems, isPreviousTodayDefault
   };
 })(typeof window !== "undefined" ? window : globalThis);

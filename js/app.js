@@ -34,6 +34,7 @@
   }
   async function boot() {
     wireMenus(); registerPWA();
+    listenKanbanBroadcast();
     try { const lg = await DB.migrateLegacy(CFG.legacyDbNames || []); if (lg) S.legacyImported = lg; } catch (e) { banner("⚠ The older browser cache couldn't be copied: " + (e.message || e), true); }
     await DB.loadFlags();
     await setupMachine();
@@ -1711,6 +1712,7 @@
     const body = { schema_version: 1, updated_at: S.projStore.updated_at, plans: S.projStore.plans };
     if (S.projStore.today_one_thing) body.today_one_thing = S.projStore.today_one_thing;
     if (S.projStore.kanban_seed_generated) body.kanban_seed_generated = S.projStore.kanban_seed_generated;
+    if (S.projStore.kanban_seed_imported_at) body.kanban_seed_imported_at = S.projStore.kanban_seed_imported_at;
     return body;
   }
   function broadcastKanban() {
@@ -1719,13 +1721,44 @@
       S._kbCh.postMessage({ type: "store-saved", updated_at: S.projStore && S.projStore.updated_at });
     } catch (e) { /* BroadcastChannel optional */ }
   }
+  function listenKanbanBroadcast() {
+    if (S._kbListen) return;
+    S._kbListen = true;
+    try {
+      if (!S._kbCh) S._kbCh = new BroadcastChannel("dash-kanban-v1");
+      S._kbCh.addEventListener("message", async ev => {
+        const msg = ev && ev.data;
+        if (!msg || msg.type !== "store-saved") return;
+        const at = msg.updated_at;
+        if (at && S.projStore && at === S.projStore.updated_at) return;
+        if (at && S.projStore && Date.parse(at) <= Date.parse(S.projStore.updated_at || 0)) return;
+        try {
+          const st = await DB.get("projectsStore");
+          if (st && st.schema_version) {
+            S.projStore = R.readStore(st);
+            S.projExample = false;
+            S.projStoreLoaded = true;
+            render();
+          }
+        } catch (e) { /* ignore a bad cache */ }
+      });
+    } catch (e) { /* BroadcastChannel optional */ }
+  }
   async function saveStore() {
     if (!S.projStore) return;
-    S.projStore.updated_at = new Date().toISOString();
     if (S.projExample) { render(); return; }
-    if (S.vault && S.vault.kr && !S.vault.key) { render(); return; }
+    if (S.vault && S.vault.kr && !S.vault.key) { render(); return; }   // M1: do not bump updated_at while locked
+    let stored = null;
+    try { stored = await DB.get("projectsStore"); } catch (e) { stored = null; }
+    if (stored && stored.updated_at && Date.parse(stored.updated_at) > Date.parse(S.projStore.updated_at || 0)) {
+      try { S.projStore = R.readStore(stored); } catch (e) { /* keep memory if the cache is unreadable */ }
+      toast("The board was updated in another window.  Your last change was not saved.  Try again.");
+      render();
+      return;
+    }
+    S.projStore.updated_at = new Date().toISOString();
     const body = kanbanBody();
-    track(DB.set("projectsStore", body));   // while locked the encrypted cache writes nothing
+    await track(DB.set("projectsStore", body));
     S.projDirty = !canSaveToFolder() && !!(S.vault && S.vault.kr);
     if (canSaveToFolder()) {
       try { await track(storeWrite("projects", () => writeVerified(STORE_NAME + ".enc", "projstore", JSON.stringify(body)))); delete S.saveProblems[STORE_NAME]; }   // D1
@@ -2789,17 +2822,31 @@ ${ask}
       let raw; try { raw = JSON.parse(text); } catch (e) { toast(name + ": not JSON."); return; }
       let r = K.importKanbanJson(raw, last, new Date().toISOString(), S.today);
       if (r.needsConfirm && r.needsConfirm.length) {
-        const ok = confirm("Update this plan and drop to-dos the file does not mention?  OK updates, Cancel skips it.");
-        const ids = r.needsConfirm.map(x => x.planId);
-        r = K.importKanbanJson(raw, last, new Date().toISOString(), S.today, ok ? { confirmPlanIds: ids } : { skipPlanIds: ids });
+        const confirmIds = [], skipIds = [];
+        for (const item of r.needsConfirm) {
+          const pname = item.name || item.planId;
+          const ok = confirm("Update \"" + pname + "\" and drop to-dos the file does not mention?  OK updates, Cancel skips it.");
+          if (ok) confirmIds.push(item.planId); else skipIds.push(item.planId);
+        }
+        r = K.importKanbanJson(raw, last, new Date().toISOString(), S.today, { confirmPlanIds: confirmIds, skipPlanIds: skipIds });
       }
       if (!r.store) { toast((r.rejects && r.rejects[0]) || "Import refused."); return; }
       last = r.store;
+      if (r.needsOneThing) {
+        const pick = window.prompt("Today's one thing is not set.  Enter a plan id or name to feature today.");
+        if (pick) {
+          const found = last.plans.find(x => x.id === pick || (x.name && x.name.toLowerCase() === pick.toLowerCase()));
+          if (found) last.today_one_thing = { card_id: found.id, reason: r.needsOneThing.reason || "", set_on: S.today };
+          else toast("No such plan.  Today's one thing was not set.");
+        }
+      }
     }
     S.projStore = last; saveStore(); toast("Kanban JSON imported.");
   }
   function exportKanbanFile() {
-    if (S.vault && S.vault.kr && S.vault.key && !confirm("This saves a Kanban JSON file unencrypted to Downloads.  Restricted - Internal Use Only.  Continue?")) return;
+    if (S.vault && S.vault.kr && !S.vault.key) { toast(DASH.kanban.COPY.unlockFirst); return; }
+    if (S.projExample) { toast(DASH.kanban.COPY.exampleExport); return; }
+    if (S.vault && S.vault.kr && !confirm("This saves a Kanban JSON file unencrypted to Downloads.  Restricted - Internal Use Only.  Continue?")) return;
     const out = DASH.kanban.exportKanbanJson(S.projStore, S.today);
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" })); a.download = "dash-kanban-" + S.today + ".json"; a.click();
     toast("Plain file in your Downloads.  Restricted - Internal Use Only.  Keep it private.");
