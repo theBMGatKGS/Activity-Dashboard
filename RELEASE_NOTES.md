@@ -1,5 +1,14 @@
 # Release notes — Activity Dashboard
 
+## 00.12.000_261115 (Nov 15 2026)
+- **Kanban board.**  A new Kanban tab sits after Projects, and File → Open Kanban board… opens a wider standalone board (`kanban.html`) for a second screen.  Both are a second view of the same encrypted Projects store.  One card is one plan; each task is a to-do on that card.  The Projects tab stays, and an edit in either view shows in the other.
+- Standalone layout: three wide columns (Now, Next, and Waiting on others) plus slim Backlog and Done rails you can expand.  Cards use large Distance-scale type, the Hardline dark look, and full open checklists.
+- Cards have a left color stripe and a small matching tag: due status (Overdue, Due soon, Due later, or No date) in every column except Waiting on others, where the color is how long the card has been waiting (0–3 days, 4–7 days, or 8+ days).  A short legend sits above the board.
+- File → Import / Export Kanban JSON writes a labelled Restricted - Internal Use Only file.  Import adds or updates by plan id and does not wipe unmatched plans.  It needs an encrypted, unlocked Data folder, not EXAMPLE DATA.
+- **Upgrade every computer** that shares this Data folder or hub before you rely on board columns.  A computer still on 00.11.002 that saves the store can strip the new Kanban fields.
+- The Projects tab is not retired in this revision.  That is a later step, only after this board is a suitable go-to, it aligns with Planner, and you say so.
+
+
 ## 00.11.002_261103 (Nov 3 2026)
 - **SAM bullets** open in a side drawer, straight from the notebook.  Copy one account or Copy all once Notebook marks the month final; a Draft month shows the bullets with Copy turned off.  Until the 19th it opens last month, from the 20th this month.
 - **Notebook access** (File menu): add a notebook-only token once per computer.  It's stored encrypted, cleared when you Lock, and never exported.

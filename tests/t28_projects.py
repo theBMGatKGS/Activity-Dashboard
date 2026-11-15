@@ -40,10 +40,10 @@ with sync_playwright() as p:
     check(pg.input_value("[data-owner='PT-2']") == "Alex R." and "no email" in pg.inner_text("#toast"), "an email address is refused as an owner")
     # new plan, bucket, task with checklist
     answers[:] = ["Pilot Example"]; pg.click("[data-pact='addPlan']"); pg.wait_for_timeout(50)
-    check(pg.evaluate("DASH.app.state.projPlan") != "" and "Pilot Example › To do" in pg.inner_text("#view-projects").replace("\n", " "), "+ Plan creates a plan with a 'To do' bucket and selects it")
+    check(pg.evaluate("DASH.app.state.projPlan") != "" and "Pilot Example" in ( _p := pg.inner_text("#view-projects").replace("\n", " ") ) and "› To do" in _p and "Column:" in _p, "+ Plan creates a plan with a 'To do' bucket and selects it")
     answers[:] = ["Design"]; pg.click(".projacts [data-pact='addBucket']"); pg.wait_for_timeout(50)
     answers[:] = [MONEY["Bid"]]; pg.click(".projacts [data-pact='addBucket']"); pg.wait_for_timeout(50)
-    check("Pilot Example › Design" in pg.inner_text("#view-projects").replace("\n", " ") and "pricing" in pg.inner_text("#toast"), "+ Bucket adds a bucket; a bucket with a dollar figure is refused")
+    check("Pilot Example" in ( _p := pg.inner_text("#view-projects").replace("\n", " ") ) and "› Design" in _p and "pricing" in pg.inner_text("#toast"), "+ Bucket adds a bucket; a bucket with a dollar figure is refused")
     pg.click(".projacts [data-pact='addTask']"); pg.wait_for_selector("#projdlg")
     pg.fill("#pd-title", "Walk the riser"); pg.select_option("#pd-bucket", label="Design"); pg.fill("#pd-owner", "Dana L."); pg.select_option("#pd-status", "inProgress"); pg.fill("#pd-pct", "40")
     pg.fill("#pd-due", "2026-10-23"); pg.select_option("#pd-pri", "important"); pg.fill("#pd-notes", "Bring the layout")
@@ -78,6 +78,19 @@ with sync_playwright() as p:
     check(pr == ["rgb(255, 255, 255)", "rgb(16, 38, 69)", "rgb(12, 119, 188)", "rgb(255, 255, 255)", "none", "rgb(172, 36, 42)", "rgb(16, 38, 69)"], f"print: white page, print navy headings, print-blue rule, actions hidden, overdue print red, Important navy ({pr})")
     if SHOTS: pg.screenshot(path=str(SHOTS / "07000-2-print.png"), full_page=True)
     pg.emulate_media(media="screen")
+    # 00.12.000: a column set on the board survives a Projects save, and a Projects rename shows as the card title
+    pg.evaluate("""() => {
+      const p = DASH.app.state.projStore.plans.find(x => x.name === 'Pilot Example');
+      DASH.kanban.movePlanToColumn(p, 'next', DASH.app.state.today, 0);
+      return DASH.app.saveStore();
+    }""")
+    pg.wait_for_timeout(80)
+    check(pg.evaluate("DASH.app.state.projStore.plans.find(p => p.name === 'Pilot Example').column") == "next", "column set on the board is kept after saveStore")
+    pg.evaluate("""() => { const p = DASH.app.state.projStore.plans.find(x => x.name === 'Pilot Example'); p.name = 'Pilot Example Renamed'; return DASH.app.saveStore(); }""")
+    pg.click('.tab[data-view="kanban"]'); pg.wait_for_selector("#view-kanban .kb-card")
+    titles = pg.eval_on_selector_all("#view-kanban .kb-card-title", "e => e.map(x => x.textContent)")
+    check(any(x == "Pilot Example Renamed" for x in titles) and pg.evaluate("DASH.app.state.projStore.plans.find(p => p.name === 'Pilot Example Renamed').column") == "next", f"Projects rename shows as the Kanban card title; column still Next ({titles})")
+    pg.click('.tab[data-view="projects"]'); pg.wait_for_selector(".ptable, .pgroup")
     # T1: real data after EXAMPLE DATA shows no example projects
     p3 = ctx.new_page(); p3.on("pageerror", lambda e: errors.append(str(e))); p3.goto((SRC / "index.html").as_uri() + Q()); p3.wait_for_selector(".ptable")
     raw = json.loads((SRC / "examples/example-snapshot.json").read_text()); raw.pop("example")

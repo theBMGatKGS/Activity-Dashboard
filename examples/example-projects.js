@@ -3,10 +3,19 @@ window.DASH_EXAMPLE_PROJECTS = {
  "schema_version": 1,
  "updated_at": "2026-10-19T06:45:00-05:00",
  "example": true,
+ "today_one_thing": {
+  "card_id": "PLAN-A",
+  "reason": "Send the riser markup today.",
+  "set_on": "2026-10-19"
+ },
  "plans": [
   {
    "id": "PLAN-A",
    "name": "Accounts",
+   "account": "Acme Fab",
+   "column": "now",
+   "order": 0,
+   "one_thing_next": "Send the riser markup today.",
    "buckets": [
     {
      "id": "B1",
@@ -223,6 +232,10 @@ window.DASH_EXAMPLE_PROJECTS = {
   {
    "id": "PLAN-B",
    "name": "Example Retrofit",
+   "account": "Northwind Example",
+   "column": "next",
+   "order": 0,
+   "one_thing_next": "Review the design pack.",
    "buckets": [
     {
      "id": "RB1",

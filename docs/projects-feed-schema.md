@@ -12,6 +12,10 @@ Exports (files only, nothing calls Planner or Graph): Planner CSV (Planner's "Ex
 ## 1b. Import project JSON (00.08.000, File → Import project JSON…)
 Same shape as `projects-store.json` (`schema_version` 1, `plans[]`), read from a file you pick. Per plan: `id`, `name`, optional `pinned` (true/false; sets Front and center), `buckets[]` (`id`, `name`), `tasks[]`. Per task: `id`, `title`, optional `bucketId`, `assignees` (names), `status` (default `notStarted`), `percent`, `priority` (default `medium`), `start`, `due`, `labels`, `notes`, `account`, `completedOn`, `checklist` (`[{title, done}]` or plain strings, 20 max). Unknown fields (for example `x_source`) are ignored. All or nothing; the pricing and email guards apply. Saved only encrypted.
 
+## 1c. Kanban board fields (00.12.000)
+
+The store is still `schema_version` 1.  Optional plan fields `column`, `order`, `account`, `one_thing_next`, `owner_or_waiting_on`, `notes`, `sources`, and `waiting_since`, plus store-level `today_one_thing` and `kanban_seed_generated`, and task-level `due_qualifier` / `source`, are kept by `readStore` and `normTask`.  File → Import project JSON does not strip them on a plan that already has them.  See `docs/kanban-store-schema.md` for the board contract, colors, and the mixed-version warning (a 00.11.002 client that saves this store can strip the new fields).
+
 ## 2. `projects.json` (optional Planner export feed, import only)
 
 The optional feed is read from one file, `projects.json`, **only when encrypted** (`projects.json.enc`, AES-256-GCM envelope with the Data folder's keyring, envelope `purpose` = `projects`; on the GitHub hub it travels as an opaque `blob-<32 hex>.enc`). A plaintext copy dropped into an *encrypted* Data folder is validated and encrypted in place; in an *unencrypted* folder it is ignored and reported. Never commit it to git. Nothing is ever written back to Planner.

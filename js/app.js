@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.11.002_261103";
+  const REV = "00.12.000_261115";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -20,8 +20,10 @@
   const LABEL = { overdue: "Overdue", dueToday: "Due Today", thisWeek: "This Week", iOwe: "I Owe", owedToMe: "Owed to Me", goingCold: "Going Cold",
     followUps: "Follow-ups", waitingOn: "Waiting on", accountTouches: "Account touches", travel: "Travel" };
   // 00.05: Daily Focus is always the home view (Q9); ?view= opens another tab (deep links, tests).
-  const VIEWS = ["focus", "dashboard", "workload", "projects", "accounts", "calendar", "agenda", "events", "print", "manager"];
-  const S = { snap: null, today: R.ymd(NOW), filter: null, open: {}, collapsed: {}, entries: [], removedCal: [], history: [], rules: R.DEFAULT_RULES, view: VIEWS.includes(qp.get("view")) ? qp.get("view") : "focus", wkOffset: 0, trends: false,
+  const VIEWS = ["focus", "dashboard", "workload", "projects", "kanban", "accounts", "calendar", "agenda", "events", "print", "manager"];
+  const STANDALONE = qp.get("standalone") === "1";
+  if (STANDALONE) document.documentElement.classList.add("kb-standalone");
+  const S = { snap: null, today: R.ymd(NOW), filter: null, open: {}, collapsed: {}, entries: [], removedCal: [], history: [], rules: R.DEFAULT_RULES, view: STANDALONE ? "kanban" : (VIEWS.includes(qp.get("view")) ? qp.get("view") : "focus"), wkOffset: 0, trends: false,
     flags: {}, focusExp: new Set(), laterOpen: false, noDateOpen: false, focusAnimated: false };
   // "now" for Snooze: the ?now= test clock if given, else the real clock.
   const nowDate = () => qp.get("now") ? new Date(NOW.getTime()) : new Date();
@@ -940,6 +942,7 @@
     if (S.view === "dashboard") renderDashboard();
     if (S.view === "workload") renderWorkload();
     if (S.view === "projects") renderProjects();
+    if (S.view === "kanban") renderKanban();
     if (S.view === "accounts") renderAccounts();
     if (S.view === "calendar") renderEvCalendar();
     if (S.view === "agenda") renderAgenda();
@@ -1704,18 +1707,55 @@
   }
   const DUECLS = { Overdue: "over", Today: "today", "This week": "week", Later: "later", "No date": "pnd", Done: "done" };
   const canSaveToFolder = () => !!(S.dir && S.granted && S.vault && S.vault.kr && S.vault.key);
+  function kanbanBody() {
+    const body = { schema_version: 1, updated_at: S.projStore.updated_at, plans: S.projStore.plans };
+    if (S.projStore.today_one_thing) body.today_one_thing = S.projStore.today_one_thing;
+    if (S.projStore.kanban_seed_generated) body.kanban_seed_generated = S.projStore.kanban_seed_generated;
+    return body;
+  }
+  function broadcastKanban() {
+    try {
+      if (!S._kbCh) S._kbCh = new BroadcastChannel("dash-kanban-v1");
+      S._kbCh.postMessage({ type: "store-saved", updated_at: S.projStore && S.projStore.updated_at });
+    } catch (e) { /* BroadcastChannel optional */ }
+  }
   async function saveStore() {
     if (!S.projStore) return;
     S.projStore.updated_at = new Date().toISOString();
     if (S.projExample) { render(); return; }
-    const body = { schema_version: 1, updated_at: S.projStore.updated_at, plans: S.projStore.plans };
+    if (S.vault && S.vault.kr && !S.vault.key) { render(); return; }
+    const body = kanbanBody();
     track(DB.set("projectsStore", body));   // while locked the encrypted cache writes nothing
     S.projDirty = !canSaveToFolder() && !!(S.vault && S.vault.kr);
     if (canSaveToFolder()) {
       try { await track(storeWrite("projects", () => writeVerified(STORE_NAME + ".enc", "projstore", JSON.stringify(body)))); delete S.saveProblems[STORE_NAME]; }   // D1
       catch (e) { S.projDirty = true; }   // 00.11.002 (QA M2): storeWrite words it "will save at the next sync"
     }
+    broadcastKanban();
     render();
+  }
+  function renderKanban() {
+    const el = $("#view-kanban"); if (!el) return;
+    const KA = DASH.kanbanApp;
+    if (!S._kbTab) {
+      S._kbTab = KA.mountTab(el, {
+        today: () => S.today,
+        getStore: () => S.projStore,
+        saveStore, toast,
+        standalone: STANDALONE,
+        example: () => S.projExample,
+        locked: () => !!(S.vault && S.vault.kr && !S.vault.key),
+        unlock: () => { if (ACTIONS.encryption) ACTIONS.encryption(); },
+        openProjects: id => { S.projPlan = id || S.projPlan; setView("projects"); },
+        queueOutbox: (p, t) => { if (t) noteForNotebook("project", p.name + " › " + t.title, null, "now completed"); },
+        importJson: () => ACTIONS.importKanbanJson(),
+        exportJson: () => ACTIONS.exportKanbanJson(),
+        prompt: msg => window.prompt(msg),
+        reloadStore: async () => {
+          try { const st = await DB.get("projectsStore"); if (st && st.schema_version && (!S.projStore || Date.parse(st.updated_at) > Date.parse(S.projStore.updated_at || 0))) S.projStore = R.readStore(st); } catch (e) {}
+        }
+      });
+    } else S._kbTab.render();
   }
   function curPlan() { const ps = S.projStore ? S.projStore.plans : []; return ps.find(p => p.id === S.projPlan) || (ps.length === 1 ? ps[0] : null); }
   function findTask(id) { for (const p of (S.projStore ? S.projStore.plans : [])) { const t = p.tasks.find(x => x.id === id); if (t) return { p, t }; } return null; }
@@ -1741,6 +1781,7 @@
     if (e) { render(); toast("Owner: " + (/names/.test(e) || /email/.test(e) ? "must be a name (no email addresses)." : e)); return false; }
     return true;
   }
+  function kanbanColLabel(p) { const K = DASH.kanban; if (!K) return "Backlog"; const c = K.COLUMNS.find(x => x.id === K.effectiveColumn(p)); return (c && c.label) || "Backlog"; }
   function renderProjects() {
     const el = $("#view-projects"); if (!el) return;
     const st0 = S.projStore;
@@ -1771,7 +1812,7 @@
       ${dl}
       <div class="projsum" role="list">${[["Open", m.sum.total - m.sum.completed], ["Overdue", m.sum.overdue], ["Due today", m.sum.today], ["In progress", m.sum.inProgress], ["Unassigned", m.sum.unassigned]].map(([k, v]) => `<div class="psq" role="listitem"><b>${v}</b><span>${k}</span></div>`).join("")}</div>
       ${st0.rejects && st0.rejects.length ? `<details class="faint projrej"><summary>⚠ ${st0.rejects.length} item(s) skipped</summary>${st0.rejects.map(x => `<div>${esc(x)}</div>`).join("")}</details>` : ""}
-      ${groups.map(g => `<section class="pgroup"><h3>${esc(g.p.name)} <span class="faint">›</span> ${esc(g.b.name)} <span class="faint">(${g.rows.length})</span>${g.b.id ? ` <button class="btn linkbtn" data-pact="addTask" data-plan="${esc(g.p.id)}" data-bucket="${esc(g.b.id)}">+ Task</button><button class="btn linkbtn" data-pact="renameBucket" data-plan="${esc(g.p.id)}" data-bucket="${esc(g.b.id)}">Rename</button><button class="btn linkbtn" data-pact="deleteBucket" data-plan="${esc(g.p.id)}" data-bucket="${esc(g.b.id)}">Delete</button>` : ""}</h3>
+      ${groups.map(g => `<section class="pgroup"><h3>${esc(g.p.name)} <span class="kb-pchip">Column: ${esc(kanbanColLabel(g.p))}</span> <span class="faint">›</span> ${esc(g.b.name)} <span class="faint">(${g.rows.length})</span>${g.b.id ? ` <button class="btn linkbtn" data-pact="addTask" data-plan="${esc(g.p.id)}" data-bucket="${esc(g.b.id)}">+ Task</button><button class="btn linkbtn" data-pact="renameBucket" data-plan="${esc(g.p.id)}" data-bucket="${esc(g.b.id)}">Rename</button><button class="btn linkbtn" data-pact="deleteBucket" data-plan="${esc(g.p.id)}" data-bucket="${esc(g.b.id)}">Delete</button>` : ""}</h3>
         ${g.rows.length ? `<table class="ptable"><thead><tr><th>Task</th><th>Owner</th><th>Status</th><th>Progress</th><th>Checklist</th><th>Due</th><th></th></tr></thead><tbody>${g.rows.map(row).join("")}</tbody></table>` : '<div class="faint" style="font-size:12px">No tasks.</div>'}</section>`).join("") || '<div class="faint" style="padding:10px">No tasks match.</div>'}
       <div class="faint projfoot">Exports are files only; nothing is sent to Planner or Microsoft Graph. No pricing or dollar figures in projects. Rev ${REV}</div>`;
   }
@@ -2395,7 +2436,7 @@ ${ask}
     openTimeFiles: () => pickFiles(".json", files => { files.forEach(([n, t]) => { const r = R2.parseTimeFile(t, n); S.fileEvents["picked:" + n] = r.events; if (r.bad) S.problems.push(r.bad); }); recompute(); render(); toast(`Merged ${files.length} time file(s).`); }),
     importLog: () => pickFile(".md,.txt", (n, t) => importLog(n, t)), logCall: () => logCall($("#asof")),
     print: () => doPrint("print"), printManager: () => doPrint("manager"), printFocus: () => doPrint("focus"), reload: () => reloadSafely(),
-    keyAccounts: () => keyAccountsDialog(), vFocus: () => setView("focus"), vDash: () => setView("dashboard"), vWork: () => setView("workload"), vPrint: () => setView("print"), vManager: () => setView("manager"), vProjects: () => setView("projects"), vAccounts: () => setView("accounts"), vEvents: () => setView("events"), vCalendar: () => setView("calendar"),
+    keyAccounts: () => keyAccountsDialog(), vFocus: () => setView("focus"), vDash: () => setView("dashboard"), vWork: () => setView("workload"), vPrint: () => setView("print"), vManager: () => setView("manager"), vProjects: () => setView("projects"), vKanban: () => setView("kanban"), vAccounts: () => setView("accounts"), vEvents: () => setView("events"), vCalendar: () => setView("calendar"),
     importEvents: () => pickFiles(".md,text/markdown", files => importEventsFiles(files)), printEvents: () => doPrint("events"), links: () => linksDialog(), samLink: () => samDialog(), notebook: () => notebookDialog(), outbox: () => openOutbox(),
     importAccounts: () => pickFiles(".md,text/markdown", files => importAccountFiles(files)), importContacts: () => pickFile(".csv,text/csv", (n, t) => importContactsFile(n, t)), printAccounts: () => doPrint("accounts"),
     printProjects: () => doPrint("projects"), exportProjects: () => exportProjects("csv"), exportProjectsXlsx: () => exportProjects("xlsx"), exportProjectsGraph: () => exportProjects("graph"), importPlanner: () => importPlanner(), importProjectJson: () => pickFile(".json,application/json", (n, t) => importProjectJson(n, t)),
@@ -2739,8 +2780,35 @@ ${ask}
     document.addEventListener("keydown", e => { if (e.key === "Escape") { const d = $("#touchdlg") || $("#tl-review"); if (d) d.remove(); } });
     document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target && e.target.closest && e.target.closest(".tbpast") && e.target.tagName === "INPUT") { e.preventDefault(); addPast(); } });
   }
+  function importKanbanFiles(files) {
+    if (S.projExample) { toast("Import needs an encrypted, unlocked Data folder (not EXAMPLE DATA)."); return; }
+    if (!canSaveToFolder()) { toast("Import needs an encrypted, unlocked Data folder (File → Encryption…)."); return; }
+    const K = DASH.kanban; let last = S.projStore;
+    for (const pair of files) {
+      const name = pair[0], text = pair[1];
+      let raw; try { raw = JSON.parse(text); } catch (e) { toast(name + ": not JSON."); return; }
+      let r = K.importKanbanJson(raw, last, new Date().toISOString(), S.today);
+      if (r.needsConfirm && r.needsConfirm.length) {
+        const ok = confirm("Update this plan and drop to-dos the file does not mention?  OK updates, Cancel skips it.");
+        const ids = r.needsConfirm.map(x => x.planId);
+        r = K.importKanbanJson(raw, last, new Date().toISOString(), S.today, ok ? { confirmPlanIds: ids } : { skipPlanIds: ids });
+      }
+      if (!r.store) { toast((r.rejects && r.rejects[0]) || "Import refused."); return; }
+      last = r.store;
+    }
+    S.projStore = last; saveStore(); toast("Kanban JSON imported.");
+  }
+  function exportKanbanFile() {
+    if (S.vault && S.vault.kr && S.vault.key && !confirm("This saves a Kanban JSON file unencrypted to Downloads.  Restricted - Internal Use Only.  Continue?")) return;
+    const out = DASH.kanban.exportKanbanJson(S.projStore, S.today);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" })); a.download = "dash-kanban-" + S.today + ".json"; a.click();
+    toast("Plain file in your Downloads.  Restricted - Internal Use Only.  Keep it private.");
+  }
   Object.assign(ACTIONS, {
     logCall: () => logTouch($("#asof")), logTouch: () => logTouch($("#asof")), vAgenda: () => setView("agenda"),
+    importKanbanJson: () => pickFiles(".json,application/json", files => importKanbanFiles(files)),
+    exportKanbanJson: () => exportKanbanFile(),
+    openKanban: () => { window.open("kanban.html"); },
     importReport: () => pickFiles(".md,text/markdown", files => importReportFiles(files)),
     exportTime: () => { if (!confirm("This saves your time log unencrypted (CSV) to Downloads.  Restricted - Internal Use Only.  Continue?")) return; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([TL.csv(tEntries(), accLabel)], { type: "text/csv" })); a.download = `time-log-${S.today}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); },
   });

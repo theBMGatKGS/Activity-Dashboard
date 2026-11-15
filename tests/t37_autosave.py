@@ -123,6 +123,24 @@ with sync_playwright() as p:
     t0 = time.time()
     while time.time() - t0 < 30 and pg.evaluate("DASH.app.state.unsyncedStores.size"): sync(pg); pg.wait_for_timeout(300)
     check(pg.evaluate("DASH.app.state.unsyncedStores.size") == 0 and pg.evaluate("localStorage.getItem('dash-unsynced-v1')") is None and (data / "projects-store.json.enc").exists(), "M1: after the reload the persisted store is saved at the next sync and cleared")
+    # 00.12.000: a Kanban edit uses the same unsynced `projects` path
+    FAILN.add("projects-store")
+    pg.evaluate("""() => {
+      const S = DASH.app.state;
+      if (!S.projStore) S.projStore = { schema_version: 1, updated_at: new Date().toISOString(), plans: [] };
+      S.projExample = false;
+      let p = S.projStore.plans.find(x => x.id === 'PLAN-KB');
+      if (!p) { p = { id: 'PLAN-KB', name: 'Kanban Path', buckets: [{ id: 'B1', name: 'To do' }], tasks: [], column: 'backlog', order: 0 }; S.projStore.plans.push(p); }
+      DASH.kanban.movePlanToColumn(p, 'now', S.today, 0);
+      return DASH.app.saveStore();
+    }""")
+    pg.wait_for_timeout(200)
+    check("projects" in pg.evaluate("[...DASH.app.state.unsyncedStores]"), "00.12: a Kanban column change uses the unsynced projects path")
+    FAILN.clear()
+    t0 = time.time()
+    while time.time() - t0 < 30 and pg.evaluate("DASH.app.state.unsyncedStores.size"): sync(pg); pg.wait_for_timeout(300)
+    check(pg.evaluate("DASH.app.state.unsyncedStores.size") == 0, "00.12: the Kanban projects save clears after a successful sync")
+
     # M2: a queued store (time) keeps 'retrying on its own'
     FAIL["on"] = True; pg.evaluate(STOPPED); pg.wait_for_timeout(1500)
     check("retrying on its own" in (pg.evaluate("DASH.app.state.saveProblems.write") or "") and "retrying save" in pg.inner_text("#sync"), "M2: time → 'retrying on its own' and chip '⟳ retrying save'")

@@ -107,6 +107,18 @@ with sync_playwright() as p:
     ls = mac.evaluate("JSON.stringify(Object.assign({}, localStorage))"); check(not SN.leaks({"ls": ls}, SENTS), "localStorage holds no sentinels")
     dec = mac.evaluate("(async () => { const f = await (await window.DASH_TEST_FS.getFileHandle('projects-store.json.enc')).getFile(); return await DASH.vault.decrypt(DASH.app.state.vault.key, DASH.app.state.vault.kr, await f.text(), 'projstore'); })()")
     check(all(s in dec for s in SENTS) and json.loads(dec)["plans"][0]["pinned"] is True, "control: the decrypted store holds every sentinel and pinned:true")
+    # 00.12.000: Import project JSON does not strip column on a plan that already has one
+    pid = mac.evaluate("(DASH.app.state.projStore.plans[0] || {}).id")
+    mac.evaluate("""id => {
+      const p = DASH.app.state.projStore.plans.find(x => x.id === id);
+      DASH.kanban.movePlanToColumn(p, 'waiting', DASH.app.state.today, 0);
+      return DASH.app.saveStore();
+    }""", pid)
+    mac.evaluate("DASH.app.flush()"); mac.wait_for_timeout(200)
+    pick(mac, src); mac.evaluate("DASH.app.flush()"); mac.wait_for_timeout(300)
+    col = mac.evaluate("""id => (DASH.app.state.projStore.plans.find(x => x.id === id) || {}).column""", pid)
+    since = mac.evaluate("""id => (DASH.app.state.projStore.plans.find(x => x.id === id) || {}).waiting_since""", pid)
+    check(col == "waiting" and since, f"Import project JSON does not strip column or waiting_since ({col}, {since})")
     # T1: locked folder refuses the import; store and file unchanged
     other = TMP / "other.json"; x = json.loads(FIX.read_text()); x["plans"][0]["id"] = "PLAN-OTHER"; x["plans"][0]["name"] = "Other Example"; other.write_text(json.dumps(x))
     before = (data / "projects-store.json.enc").read_text(); st0 = mac.evaluate("JSON.stringify(DASH.app.state.projStore.plans)")

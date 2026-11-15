@@ -1,0 +1,67 @@
+{
+  "notice": "Restricted - Internal Use Only",
+  "generated": "2026-11-13T09:00:00-06:00",
+  "today_one_thing": {
+    "card_id": "PLAN-NW3",
+    "reason": "Send the riser markup today.",
+    "set_on": "2026-11-13"
+  },
+  "cards": [
+    {
+      "id": "PLAN-NW3",
+      "project": "Northwind Plant 3",
+      "account": "Northwind Example",
+      "column": "now",
+      "order": 0,
+      "one_thing_next": "Send the marked-up risers to the team.",
+      "todos": [
+        { "id": "T-NW-1", "text": "Mark up sheet 3", "due": "2026-11-13", "status": "open" },
+        { "id": "T-NW-2", "text": "Send to the team", "due": "2026-11-18", "status": "open" }
+      ]
+    },
+    {
+      "id": "PLAN-CTD",
+      "project": "Contoso detector spacing",
+      "account": "Contoso Fab",
+      "column": "now",
+      "order": 1,
+      "one_thing_next": "Finish the spacing review.",
+      "todos": [
+        { "id": "T-CT-1", "text": "Walk the riser path", "due": "2026-11-10", "status": "open" },
+        { "id": "T-CT-2", "text": "Write the note", "due": "2026-11-20", "status": "open" }
+      ]
+    },
+    {
+      "id": "PLAN-HOLD",
+      "project": "Acme hold",
+      "account": "Acme Fab",
+      "column": "waiting",
+      "order": 0,
+      "waiting_since": "2026-11-07",
+      "owner_or_waiting_on": "Alex R.",
+      "todos": [
+        { "id": "T-AH-1", "text": "Return the pack", "due": "2026-11-14", "status": "waiting" }
+      ]
+    },
+    {
+      "id": "PLAN-INT",
+      "project": "Internal template pack",
+      "account": "Internal",
+      "column": "backlog",
+      "order": 0,
+      "todos": [
+        { "id": "T-IN-1", "text": "Draft the outline", "due": "2026-12-15", "status": "open" }
+      ]
+    },
+    {
+      "id": "PLAN-NONE",
+      "project": "Priya M. drawing set",
+      "account": "Acme Fab",
+      "column": "next",
+      "order": 0,
+      "todos": [
+        { "id": "T-PR-1", "text": "File the set", "status": "open" }
+      ]
+    }
+  ]
+}

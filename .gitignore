@@ -13,3 +13,7 @@ config.local.js
 keyring.json
 *recovery-key*.txt
 __pycache__/
+
+# 00.12.000 Kanban exports and local Superdesign work (never commit)
+dash-kanban-*.json
+.superdesign/

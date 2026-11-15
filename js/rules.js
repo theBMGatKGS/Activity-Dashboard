@@ -726,6 +726,28 @@
     return null;
   }
   function namedProblem(n, what) { if (typeof n !== "string" || !n.trim()) return `${what} name is required`; if (n.length > 100) return `${what} name is too long`; if (hasMoney(n)) return "no pricing or dollar figures in projects"; if (hasEmail(n)) return "no email addresses in projects"; return null; }
+  const KANBAN_COLS = ["now", "next", "waiting", "backlog", "done"];
+  function optPlanFields(p) {
+    const o = {};
+    if (typeof p.account === "string" && p.account.trim() && p.account.length <= 80 && !hasMoney(p.account) && !hasEmail(p.account)) o.account = p.account.trim();
+    if (KANBAN_COLS.indexOf(p.column) >= 0) o.column = p.column;
+    if (Number.isInteger(p.order)) o.order = p.order;
+    if (typeof p.one_thing_next === "string" && p.one_thing_next.length <= 200 && !hasMoney(p.one_thing_next) && !hasEmail(p.one_thing_next)) o.one_thing_next = p.one_thing_next;
+    if (typeof p.owner_or_waiting_on === "string" && p.owner_or_waiting_on.length <= 200 && !hasEmail(p.owner_or_waiting_on) && !hasMoney(p.owner_or_waiting_on)) o.owner_or_waiting_on = p.owner_or_waiting_on;
+    if (typeof p.notes === "string" && p.notes.length <= 2000 && !hasMoney(p.notes) && !hasEmail(p.notes)) o.notes = p.notes;
+    if (Array.isArray(p.sources)) o.sources = p.sources.filter(s => typeof s === "string" && s.trim()).map(s => s.trim().slice(0, 300));
+    if (DAY_RE.test(p.waiting_since || "")) o.waiting_since = p.waiting_since;
+    return o;
+  }
+  function readTodayOneThing(raw) {
+    if (!raw || typeof raw !== "object") return undefined;
+    const id = raw.card_id == null ? null : raw.card_id;
+    if (id != null && !ID_RE.test(id)) return undefined;
+    const reason = typeof raw.reason === "string" ? raw.reason.slice(0, 200) : "";
+    if (hasMoney(reason) || hasEmail(reason)) return undefined;
+    const set_on = DAY_RE.test(raw.set_on || "") ? raw.set_on : null;
+    return { card_id: id, reason, set_on };
+  }
   function readStore(raw) {
     if (!raw || typeof raw !== "object" || raw.schema_version !== 1) throw new Error("projects-store: schema_version must be 1");
     if (!ISO_OFF.test(raw.updated_at || "")) throw new Error("projects-store: updated_at must be ISO with offset");
@@ -736,13 +758,23 @@
       const buckets = p.buckets.filter(b => b && ID_RE.test(b.id || "") && !namedProblem(b.name, "bucket")).map(b => ({ id: b.id, name: b.name }));
       const bIds = new Set(buckets.map(b => b.id)), seen = new Set(), tasks = [];
       p.tasks.forEach((t, j) => { const e = taskProblem(t, bIds) || (seen.has(t.id) ? "id repeated" : null); if (e) { rejects.push(`plan ${i + 1} task ${j + 1}: ${e}`); return; } seen.add(t.id); tasks.push(normTask(t)); });
-      plans.push({ id: p.id, name: p.name, buckets, tasks, pinned: p.pinned === true });   // 00.08.000: pinned = Front and center
+      const ext = optPlanFields(p);
+      plans.push(Object.assign({ id: p.id, name: p.name, buckets, tasks, pinned: p.pinned === true }, ext));   // 00.08.000: pinned = Front and center; 00.12.000: optional Kanban fields
     });
-    return { schema_version: 1, updated_at: raw.updated_at, plans, rejects };
+    const out = { schema_version: 1, updated_at: raw.updated_at, plans, rejects };
+    const tot = readTodayOneThing(raw.today_one_thing); if (tot) out.today_one_thing = tot;
+    if (raw.example === true) out.example = true;
+    if (typeof raw.kanban_seed_generated === "string" && ISO_OFF.test(raw.kanban_seed_generated)) out.kanban_seed_generated = raw.kanban_seed_generated;
+    return out;
   }
-  function normTask(t) { return { id: t.id, title: t.title.trim(), bucketId: t.bucketId || null, assignees: [...new Set((t.assignees || []).map(a => a.trim()))], status: t.status, percent: Math.round(t.percent),
-    start: t.start || null, due: t.due || null, priority: t.priority, labels: (t.labels || []).filter(x => typeof x === "string" && x.trim()).map(x => x.trim().slice(0, 40)), notes: t.notes || "", account: t.account || null,
-    checklist: t.checklist.map(c => ({ id: c.id, title: c.title.trim(), done: c.done })), completedOn: DAY_RE.test(t.completedOn || "") ? t.completedOn : null }; }
+  function normTask(t) {
+    const out = { id: t.id, title: t.title.trim(), bucketId: t.bucketId || null, assignees: [...new Set((t.assignees || []).map(a => a.trim()))], status: t.status, percent: Math.round(t.percent),
+      start: t.start || null, due: t.due || null, priority: t.priority, labels: (t.labels || []).filter(x => typeof x === "string" && x.trim()).map(x => x.trim().slice(0, 40)), notes: t.notes || "", account: t.account || null,
+      checklist: t.checklist.map(c => ({ id: c.id, title: c.title.trim(), done: c.done })), completedOn: DAY_RE.test(t.completedOn || "") ? t.completedOn : null };
+    if (typeof t.due_qualifier === "string" && t.due_qualifier.trim()) out.due_qualifier = t.due_qualifier.trim().slice(0, 40);
+    if (typeof t.source === "string" && t.source.trim()) out.source = t.source.trim().slice(0, 200);
+    return out;
+  }
   // Optional import: a Planner export feed (readProjects result) into the store. Checklist counts become placeholder items only if
   // the feed has no item titles (Planner exports counts), so they are skipped; the store keeps its own task when the ids match.
   function storeFromFeed(feed, store, nowIso) {
@@ -812,7 +844,7 @@
     if (rejects.length) return { store: null, added: 0, skipped: 0, rejects, planIds };
     let added = 0;
     adds.forEach(({ p, plan, buckets, tasks }) => {
-      if (!plan) { plan = { id: p.id, name: p.name.trim(), buckets: [], tasks: [], pinned: p.pinned === true }; out.plans.push(plan); }
+      if (!plan) { plan = Object.assign({ id: p.id, name: p.name.trim(), buckets: [], tasks: [], pinned: p.pinned === true }, optPlanFields(p)); out.plans.push(plan); }
       else if (p.pinned !== undefined) plan.pinned = p.pinned;
       buckets.forEach(b => { if (!plan.buckets.some(x => x.id === b.id)) plan.buckets.push(b); });
       tasks.forEach(t => { if (plan.tasks.some(x => x.id === t.id)) { skipped++; return; } plan.tasks.push(t); added++; });

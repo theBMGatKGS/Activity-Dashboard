@@ -118,6 +118,15 @@ with sync_playwright() as p:
     check(all(s in dec for s in SENTS), "control: the decrypted accounts store holds every account sentinel")
     plan = mac.evaluate("DASH.app.state.projStore.plans.find(p => p.name === 'Accounts – Acme Fab')")
     check(plan is not None and len(plan["tasks"]) == 4 and any(SENTS[5] in t["title"] for t in plan["tasks"]), "open loops were added to Projects automatically on import")
+    mac.click('.tab[data-view="kanban"]'); mac.wait_for_selector("#view-kanban .kb-board, #view-kanban .kb-rail")
+    if mac.query_selector("#view-kanban .kb-card") is None or "Accounts" not in mac.inner_text("#view-kanban"):
+        if mac.query_selector('#view-kanban [data-kb=rail][data-col=backlog]'):
+            mac.click('#view-kanban [data-kb=rail][data-col=backlog]'); mac.wait_for_timeout(200)
+    titles = mac.eval_on_selector_all("#view-kanban .kb-card-title", "e => e.map(x => x.textContent)")
+    check(any(x == "Accounts – Acme Fab" for x in titles), f"Q8-A: the account plan appears as a Kanban card ({titles})")
+    check(any(SENTS[5] in x for x in mac.eval_on_selector_all("#view-kanban .kb-todo", "e => e.map(x => x.textContent)") or [mac.inner_text("#view-kanban")]), "the new open-loop to-do is on that Kanban card")
+    mac.click('.tab[data-view="accounts"]'); mac.wait_for_timeout(100)
+
     check(CS[3] in mac.inner_text(".accmain") and mac.query_selector(".accmain details.ctd") is not None, "stakeholder is linked to the imported contact (title shown; email/phone behind the contact toggle)")
     check(mac.evaluate("window.__xss") is None and "<img src=x" in mac.inner_text(".accmain"), "C1: HTML in a table cell is shown as text, never run")
     pr = mac.inner_html(".accprint"); check(CMAIL not in pr and PHONE not in pr and "555" not in pr, "print copy holds neither the contact's email nor phone")
