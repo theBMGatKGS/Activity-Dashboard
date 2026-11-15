@@ -1838,6 +1838,7 @@
     const f = findTask(id); if (!f) return false;
     const names = String(name == null ? "" : name).split(/[,;]/).map(x => x.trim()).filter(Boolean);
     const e = await projOps.saveTask(f.p.id, Object.assign(JSON.parse(JSON.stringify(f.t)), { assignees: names }));
+    if (e === "conflict") return false;
     if (e) { render(); toast("Owner: " + (/names/.test(e) || /email/.test(e) ? "must be a name (no email addresses)." : e)); return false; }
     return true;
   }

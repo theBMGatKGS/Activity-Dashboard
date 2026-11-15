@@ -40,6 +40,28 @@ def cols_and_rails(pg, root=""):
     rails = pg.eval_on_selector_all(f"{root} .kb-rail-name", "e => e.map(x => x.textContent)")
     return labels, rails
 
+PLAN_A_OPEN = [
+    "Send riser layout markup",
+    "Confirm detector spacing review",
+    "Quote follow-up call",
+    "Submittal comments back",
+    "Site walk notes",
+    "Quarterly touch",
+    "Commissioning checklist",
+]
+
+def card_todos(pg, plan_id, root=""):
+    return pg.evaluate("""([id, root]) => {
+      const el = document.querySelector((root || '') + ' .kb-card[data-id="' + id + '"]');
+      if (!el) return null;
+      const items = [...el.querySelectorAll('label.kb-todo')].map(l => {
+        const sp = l.querySelector('span:not(.kb-due)');
+        return sp ? sp.textContent : l.textContent;
+      });
+      const more = [...el.querySelectorAll('.kb-cluster')].map(x => x.textContent).filter(tx => tx.trim().indexOf('+') === 0 && tx.indexOf('more') !== -1);
+      return { items, more };
+    }""", [plan_id, root])
+
 def accent_of(pg, plan_id, root=""):
     return pg.evaluate("""([id, root]) => {
       const el = document.querySelector((root || '') + ' .kb-card[data-id="' + id + '"]');
@@ -106,6 +128,8 @@ with sync_playwright() as p:
     check(acc and acc["border"] == OVERDUE_RGB and acc["tag"] == "Overdue" and "#E54D2E" in (acc["accent"] or "").upper(), f"PLAN-A overdue accent uses the fail red ({acc})")
     check(pg.query_selector("#view-kanban .kb-col[data-col='now'] .kb-col-add") is not None, "Now header has a + button")
     check("Next:" in (pg.inner_text("#view-kanban .kb-card[data-id='PLAN-A']") or ""), "next action uses a Next: prefix")
+    td = card_todos(pg, "PLAN-A", "#view-kanban")
+    check(td and td["items"] == PLAN_A_OPEN and not td["more"] and "Book trip to Example City" not in td["items"], f"tab: PLAN-A shows every open to-do and no '+n more' ({td})")
     check(pg.query_selector("#view-kanban .kb-col .kb-drop") is None, "dashed drop boxes show only in empty columns (example columns have cards)")
     check(pg.query_selector("#view-kanban .kb-card[data-id='PLAN-W2']") is not None and pg.query_selector("#view-kanban .kb-card[data-id='PLAN-W6']") is not None and pg.query_selector("#view-kanban .kb-card[data-id='PLAN-W10']") is not None, "example data fills Waiting with 2/6/10-day cards (as of the example date)")
     ages = pg.evaluate("""() => {
@@ -220,6 +244,8 @@ with sync_playwright() as p:
     check(upd.startswith("Updated ") and any(z in upd for z in ("CT", "CST", "CDT")), f"standalone last-refreshed labelled CT ({upd})")
     check(st.evaluate("getComputedStyle(document.documentElement).backgroundColor") != "rgb(255, 255, 255)", "standalone on-screen theme is dark")
     check(st.query_selector("details.kb-menu-wrap") is not None and "Menu" in (st.inner_text("details.kb-menu-wrap summary") or st.inner_text("details.kb-menu-wrap")), "standalone header uses a small Menu instead of four buttons")
+    tds = card_todos(st, "PLAN-A")
+    check(tds and tds["items"] == PLAN_A_OPEN and not tds["more"] and "Book trip to Example City" not in tds["items"], f"standalone: PLAN-A shows every open to-do and no '+n more' ({tds})")
     st.set_viewport_size({"width": 1920, "height": 1080}); st.wait_for_timeout(100)
     width = st.evaluate("""() => {
       const m = document.querySelector('main');

@@ -113,8 +113,7 @@
       const acc = card.accent || K.accentForCard(card, today());
       const todos = (card.todos || []).filter(t => t.status !== "done");
       const doneN = (card.todos || []).length - todos.length;
-      const list = todos.slice(0, 3).map(t => `<label class="kb-todo"><input type="checkbox" data-kb="tick" data-id="${esc(card.id)}" data-tid="${esc(t.id)}"><span>${esc(t.text)}</span><span class="kb-due${t.overdue ? " over" : ""}">${esc(dueWord(t, today()))}</span></label>`).join("");
-      const more = todos.length > 3 ? `<div class="kb-cluster">+${todos.length - 3} more</div>` : "";
+      const list = todos.map(t => `<label class="kb-todo"><input type="checkbox" data-kb="tick" data-id="${esc(card.id)}" data-tid="${esc(t.id)}"><span>${esc(t.text)}</span><span class="kb-due${t.overdue ? " over" : ""}">${esc(dueWord(t, today()))}</span></label>`).join("");
       const cluster = card.needsClustering ? `<div class="kb-cluster">${esc(K.COPY.needsClustering)}</div>` : "";
       const wait = card.column === "waiting" && card.owner_or_waiting_on ? `<div class="kb-waiton kb-waiton-acc">Waiting on ${esc(card.owner_or_waiting_on)}.</div>` : "";
       const pin = card.pinned ? `<span class="kb-pin" title="Front and center">📌</span>` : "";
@@ -126,7 +125,6 @@
         ${card.todos.length ? `<div class="kb-prog">${card.progress.done} / ${card.progress.total}</div>` : ""}
         ${list}
         ${doneN ? `<div class="kb-done-n">${doneN} done</div>` : ""}
-        ${more}
       </article>`;
     }
     function colHtml(colId, list) {

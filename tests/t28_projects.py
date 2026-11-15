@@ -148,6 +148,22 @@ with sync_playwright() as p:
     dec = mac.evaluate("(async () => { try { const f = await (await window.DASH_TEST_FS.getFileHandle('projects-store.json.enc')).getFile(); return await DASH.vault.decrypt(DASH.app.state.vault.key, DASH.app.state.vault.kr, await f.text(), 'projstore'); } catch (e) { return 'decrypt failed: ' + e.message; } })()")
     names_dec = sorted(p["name"] for p in json.loads(dec)["plans"]) if dec.startswith("{") else dec
     check(names_dec == sorted([FEEDPLAN, PLAINPLAN]) and all(x in dec for x in S0), f"projects-store.json.enc decrypts with purpose projstore to the store, and every sentinel is in the plaintext (control) ({str(names_dec)[:80]})")
+    # R2: an owner change refused by a newer unbroadcast store keeps the Projects conflict toast
+    owner0 = mac.evaluate(f"DASH.app.state.projStore.plans.flatMap(p => p.tasks).find(t => t.id === '{FT1}').assignees.slice()")
+    mac.evaluate("""async () => {
+      const st = JSON.parse(JSON.stringify(DASH.app.state.projStore));
+      const t0 = Date.parse(st.updated_at || Date.now());
+      st.updated_at = new Date(t0 + 120000).toISOString();
+      st.plans.push({ id: 'PLAN-UNB', name: 'Unbroadcast Example Plan', buckets: [{ id: 'B-UNB', name: 'To do' }], tasks: [] });
+      await DASH.db.set('projectsStore', st);
+      return st.updated_at;
+    }""")
+    ok_owner = mac.evaluate(f"() => DASH.app.setOwner('{FT1}', 'Example Conflict Owner')")
+    tmsg = mac.inner_text("#toast") if mac.query_selector("#toast") else ""
+    check(ok_owner is False and "Projects were updated in another window" in tmsg and "not saved" in tmsg and "Owner: conflict" not in tmsg, f"setOwner conflict keeps the Projects toast ({ok_owner!r}, {tmsg[:160]})")
+    check(mac.evaluate("!!DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-UNB')"), "newer unbroadcast plan is kept after the refused owner change")
+    owner1 = mac.evaluate(f"DASH.app.state.projStore.plans.flatMap(p => p.tasks).find(t => t.id === '{FT1}').assignees.slice()")
+    check(owner1 == owner0 and "Example Conflict Owner" not in owner1, f"owner was not saved over the newer store ({owner1})")
     for act in ["exportProjects", "exportProjectsXlsx", "exportProjectsGraph"]:
         msgs.clear()
         with mac.expect_download(): mac.click(f".projacts [data-act='{act}']")
