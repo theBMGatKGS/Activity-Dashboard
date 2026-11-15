@@ -82,7 +82,7 @@ with sync_playwright() as p:
     # task editor: typed note (checked) + automatic status line (unchecked)
     pg.evaluate("(() => { const o = DASH.app.projOps; o.addPlan('Example plan'); const S = DASH.app.state, pl = S.projStore.plans[0]; o.saveTask(pl.id, { id: 'T-ex1', title: 'Example task', bucketId: pl.buckets[0].id, assignees: [], status: 'notStarted', percent: 0, start: null, due: null, priority: 'medium', labels: [], notes: '', account: null, checklist: [] }); })()")
     pg.evaluate("document.querySelector('[data-act=vProjects]').click()"); pg.wait_for_selector("[data-pedit='T-ex1']"); pg.click("[data-pedit='T-ex1']"); pg.wait_for_selector("#pd-nbnote")
-    n0 = len(OB(pg)["notes"]); pg.select_option("#pd-status", "completed"); pg.fill("#pd-nbnote", "Placeholder wrap-up note."); pg.click("#pd-save"); pg.evaluate("DASH.app.flush()")
+    n0 = len(OB(pg)["notes"]); pg.select_option("#pd-status", "completed"); pg.fill("#pd-nbnote", "Placeholder wrap-up note."); pg.click("#pd-save"); pg.wait_for_selector("#projdlg", state="detached"); pg.evaluate("DASH.app.flush()")
     new = OB(pg)["notes"][n0:]
     check(len(new) == 2 and new[0]["auto"] and not new[0]["checked"] and "Completed" in new[0]["text"] and not new[1]["auto"] and new[1]["checked"] and new[1]["text"] == "Placeholder wrap-up note." and new[1]["ref"] == "Example plan › Example task", "task editor: automatic status line unchecked, typed note checked (1C)")
     # (c) only the inbox day file is ever written, only on dashboard/inbox

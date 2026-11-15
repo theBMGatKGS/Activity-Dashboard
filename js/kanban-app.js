@@ -63,8 +63,9 @@
     }
     async function persist() {
       await flushEditor();
-      if (hooks.saveStore) await hooks.saveStore();
+      const r = hooks.saveStore ? await hooks.saveStore({ surface: "board" }) : { ok: true };
       render();
+      return r;
     }
     function planById(id) { const s = store(); return s && (s.plans || []).find(p => p.id === id); }
     function recomputeOrder() {
@@ -358,8 +359,8 @@
       const p = planById(planId); if (!p) return;
       const r = on ? K.tickTodo(p, tid, today()) : K.untickTodo(p, tid);
       if (r && r.allDone) toast(K.COPY.allDoneToast);
-      if (on && hooks.queueOutbox) hooks.queueOutbox(p, r && r.task);
-      await persist();
+      const saved = await persist();
+      if (on && saved && saved.ok && hooks.queueOutbox) hooks.queueOutbox(p, r && r.task);
     }
     function bind(root) {
       root.addEventListener("click", e => {

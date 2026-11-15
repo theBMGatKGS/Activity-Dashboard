@@ -381,5 +381,63 @@ t("K22 readStore keeps kanban_seed_imported_at, and import records seed dates (L
   assert.strictEqual(s.kanban_seed_imported_at, NOW);
 });
 
+t("K23 import reject messages name the file card by id, title, and position, not store order (N4)", () => {
+  const existing = emptyStore();
+  existing.plans = [plan({ id: "PLAN-KEEP", name: "Already here", column: "now", tasks: [{ id: "TK", title: "Keep me", status: "notStarted" }] })];
+  const raw = {
+    cards: [
+      { id: "PLAN-NEW", project: "Incoming card", account: "A".repeat(81), column: "now", todos: [{ id: "T1", text: "A short to-do", status: "open" }] }
+    ]
+  };
+  const r = K.importKanbanJson(raw, existing, NOW, TODAY);
+  assert.ok(!r.store);
+  assert.ok(r.rejects.some(x => /card 1 "Incoming card" \(PLAN-NEW\): account is too long/.test(x)), r.rejects.join(" | "));
+  assert.ok(!r.rejects.some(x => /^plan 2:/.test(x)), "must not number by merged store position");
+});
+
+t("K24 any truthy example stamp, an EXAMPLE DATA notice, or shipped example ids are refused even when the stamp is stripped (M3)", () => {
+  const card = { id: "PLAN-A", project: "Accounts", column: "now", todos: [{ id: "T1", text: "A short to-do", status: "open" }] };
+  const stringStamp = K.importKanbanJson({ example: "true", cards: [card] }, emptyStore(), NOW, TODAY);
+  assert.ok(!stringStamp.store);
+  const notice = K.importKanbanJson({ notice: "EXAMPLE DATA — fictional only", cards: [card] }, emptyStore(), NOW, TODAY);
+  assert.ok(!notice.store);
+  const stripped = { cards: [
+    { id: "PLAN-A", project: "Accounts", column: "now", todos: [{ id: "T1", text: "A short to-do", status: "open" }] },
+    { id: "PLAN-B", project: "Example Retrofit", column: "next", todos: [{ id: "T2", text: "Another to-do", status: "open" }] }
+  ] };
+  const r = K.importKanbanJson(stripped, emptyStore(), NOW, TODAY);
+  assert.ok(!r.store, "stripped example ids must be refused");
+  assert.ok(r.rejects.some(x => /EXAMPLE DATA/.test(x)));
+  assert.strictEqual(K.looksLikeExample({ example: "true", cards: [card] }), true);
+  assert.strictEqual(K.looksLikeExample({ example: false, cards: [{ id: "PLAN-REAL", project: "Real plan", todos: [] }] }), false);
+});
+
+t("K25 note-only seed does not prompt when Today's one thing is already set (N5)", () => {
+  const card = { id: "PLAN-NW3", project: "Northwind Plant 3", column: "now", todos: [{ id: "T1", text: "Mark up sheet 3", status: "open" }] };
+  const st = R.readStore({ schema_version: 1, updated_at: NOW, today_one_thing: { card_id: "PLAN-OTHER", reason: "Already chosen.", set_on: TODAY }, plans: [plan({ id: "PLAN-OTHER", name: "Other", column: "now", tasks: [{ id: "T9", title: "Keep", status: "notStarted" }] })] });
+  const r = K.importKanbanJson({ cards: [card], today_one_thing_note: "Pick a card for today." }, st, NOW, TODAY);
+  assert.ok(r.store);
+  assert.ok(!r.needsOneThing, "do not prompt when the banner is already set");
+  assert.strictEqual(r.store.today_one_thing.card_id, "PLAN-OTHER");
+  const empty = K.importKanbanJson({ cards: [card], today_one_thing_note: "Pick a card for today." }, emptyStore(), NOW, TODAY);
+  assert.ok(empty.needsOneThing && empty.needsOneThing.needsPick);
+});
+
+t("K26 example Waiting ages are computed from today so 2, 6, and 10 days stay visible (L8)", () => {
+  const st = { schema_version: 1, updated_at: NOW, plans: [
+    plan({ id: "PLAN-W2", name: "Waiting two-day pack", column: "waiting", waiting_since: "2026-10-17", tasks: [{ id: "T1", title: "A", status: "notStarted" }] }),
+    plan({ id: "PLAN-W6", name: "Waiting six-day pack", column: "waiting", waiting_since: "2026-10-13", tasks: [{ id: "T1", title: "A", status: "notStarted" }] }),
+    plan({ id: "PLAN-W10", name: "Waiting ten-day pack", column: "waiting", waiting_since: "2026-10-09", tasks: [{ id: "T1", title: "A", status: "notStarted" }] })
+  ] };
+  K.applyExampleWaitingAges(st, "2026-11-13");
+  assert.strictEqual(st.plans[0].waiting_since, "2026-11-11");
+  assert.strictEqual(st.plans[1].waiting_since, "2026-11-07");
+  assert.strictEqual(st.plans[2].waiting_since, "2026-11-03");
+  const acc = p => K.accentForCard(K.planToCard(p, "2026-11-13"), "2026-11-13");
+  assert.strictEqual(acc(st.plans[0]).key, "wait-new");
+  assert.strictEqual(acc(st.plans[1]).key, "wait-mid");
+  assert.strictEqual(acc(st.plans[2]).key, "wait-long");
+});
+
 console.log(fail ? `FAILED ${fail}/${n}` : `ALL ${n} PASSED`);
 process.exit(fail ? 1 : 0);

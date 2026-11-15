@@ -1211,7 +1211,7 @@
         try { S.calFeed = R.readCalendar(window.DASH_EXAMPLE_CALENDAR.calendar); S.tripsFeed = R.readTrips(window.DASH_EXAMPLE_CALENDAR.trips); S.calExample = true; } catch (e) { S.calFeed = S.tripsFeed = null; }
       }
       S.projFeed = null; S.projStore = null; S.projStoreLoaded = false;   // 00.07.000: example projects; edits made here are kept only until reload
-      if (await loadScript(CFG.exampleProjectsPath || "examples/example-projects.js") && window.DASH_EXAMPLE_PROJECTS) { try { S.projStore = R.readStore(window.DASH_EXAMPLE_PROJECTS); } catch (e) { S.projStore = null; } }
+      if (await loadScript(CFG.exampleProjectsPath || "examples/example-projects.js") && window.DASH_EXAMPLE_PROJECTS) { try { S.projStore = R.readStore(window.DASH_EXAMPLE_PROJECTS); if (S.projStore && DASH.kanban && DASH.kanban.applyExampleWaitingAges) DASH.kanban.applyExampleWaitingAges(S.projStore, S.today); } catch (e) { S.projStore = null; } }
       S.projExample = !!S.projStore;
       // 00.09.000: two fictional example accounts and contacts, in memory only (never cached, never synced into Projects)
       S.accStore = null; S.contacts = null; S.accLoaded = false; S.accExample = false;
@@ -1227,7 +1227,7 @@
       S.accLoaded = true; }
     if (S.projExample) { S.projFeed = null; S.projStore = null; S.projExample = false; }   // never carry example projects into real data
     if (!S.projFeed) { const pj = await DB.get("projectsFeed"); try { if (pj && pj.schema_version) S.projFeed = R.readProjects(pj); } catch (e) { /* ignore a bad cache */ } }
-    if (!S.projStoreLoaded) { const st = await DB.get("projectsStore"); try { if (st && st.schema_version && (!S.projStore || Date.parse(st.updated_at) > Date.parse(S.projStore.updated_at))) S.projStore = R.readStore(st); } catch (e) { /* ignore a bad cache */ } S.projStoreLoaded = true; }
+    if (!S.projStoreLoaded) { const st = await DB.get("projectsStore"); try { if (st && st.schema_version && (!S.projStore || Date.parse(st.updated_at) > Date.parse(S.projStore.updated_at))) { S.projStore = R.readStore(st); rememberProjBase(S.projStore); } } catch (e) { /* ignore a bad cache */ } S.projStoreLoaded = true; }
     if (S.calExample) { S.calFeed = null; S.tripsFeed = null; S.calExample = false; }   // never carry example events into real data
     if (!S.calFeed) { const c = await DB.get("calendarSnap"); try { if (c && c.schema_version) S.calFeed = R.readCalendar(c); } catch (e) { /* ignore a bad cache */ } }
     if (!S.tripsFeed) { const t = await DB.get("trips"); try { if (t && t.schema_version) S.tripsFeed = R.readTrips(t); } catch (e) { /* ignore */ } }
@@ -1721,6 +1721,34 @@
       S._kbCh.postMessage({ type: "store-saved", updated_at: S.projStore && S.projStore.updated_at });
     } catch (e) { /* BroadcastChannel optional */ }
   }
+  function rememberProjBase(store) {
+    if (store && store.updated_at) S.projBaseAt = store.updated_at;
+  }
+  function conflictCopy(surface) {
+    const who = surface === "board" ? "The board was" : surface === "accounts" ? "Accounts were" : "Projects were";
+    return who + " updated in another window.  Your last change was not saved.  Try again.";
+  }
+  function saveSurface(explicit) {
+    if (explicit) return explicit;
+    if (STANDALONE || S.view === "kanban") return "board";
+    if (S.view === "accounts") return "accounts";
+    return "projects";
+  }
+  async function newerStoredProj() {
+    let stored = null;
+    try { stored = await DB.get("projectsStore"); } catch (e) { stored = null; }
+    const base = S.projBaseAt;
+    if (stored && stored.updated_at && base && Date.parse(stored.updated_at) > Date.parse(base)) return stored;
+    return null;
+  }
+  async function rejectIfNewerProj(surface) {
+    const stored = await newerStoredProj();
+    if (!stored) return false;
+    try { S.projStore = R.readStore(stored); rememberProjBase(S.projStore); } catch (e) { /* keep memory if the cache is unreadable */ }
+    toast(conflictCopy(saveSurface(surface)));
+    render();
+    return true;
+  }
   function listenKanbanBroadcast() {
     if (S._kbListen) return;
     S._kbListen = true;
@@ -1738,27 +1766,24 @@
             S.projStore = R.readStore(st);
             S.projExample = false;
             S.projStoreLoaded = true;
+            rememberProjBase(S.projStore);
             render();
           }
         } catch (e) { /* ignore a bad cache */ }
       });
     } catch (e) { /* BroadcastChannel optional */ }
   }
-  async function saveStore() {
-    if (!S.projStore) return;
-    if (S.projExample) { render(); return; }
-    if (S.vault && S.vault.kr && !S.vault.key) { render(); return; }   // M1: do not bump updated_at while locked
-    let stored = null;
-    try { stored = await DB.get("projectsStore"); } catch (e) { stored = null; }
-    if (stored && stored.updated_at && Date.parse(stored.updated_at) > Date.parse(S.projStore.updated_at || 0)) {
-      try { S.projStore = R.readStore(stored); } catch (e) { /* keep memory if the cache is unreadable */ }
-      toast("The board was updated in another window.  Your last change was not saved.  Try again.");
-      render();
-      return;
-    }
+  async function saveStore(opts) {
+    opts = opts || {};
+    const surface = saveSurface(opts.surface);
+    if (!S.projStore) return { ok: false };
+    if (S.projExample) { render(); return { ok: false, example: true }; }
+    if (S.vault && S.vault.kr && !S.vault.key) { render(); return { ok: false, locked: true }; }   // M1: do not bump updated_at while locked
+    if (await rejectIfNewerProj(surface)) return { ok: false, conflict: true };
     S.projStore.updated_at = new Date().toISOString();
     const body = kanbanBody();
     await track(DB.set("projectsStore", body));
+    rememberProjBase(body);
     S.projDirty = !canSaveToFolder() && !!(S.vault && S.vault.kr);
     if (canSaveToFolder()) {
       try { await track(storeWrite("projects", () => writeVerified(STORE_NAME + ".enc", "projstore", JSON.stringify(body)))); delete S.saveProblems[STORE_NAME]; }   // D1
@@ -1766,6 +1791,7 @@
     }
     broadcastKanban();
     render();
+    return { ok: true };
   }
   function renderKanban() {
     const el = $("#view-kanban"); if (!el) return;
@@ -1785,7 +1811,7 @@
         exportJson: () => ACTIONS.exportKanbanJson(),
         prompt: msg => window.prompt(msg),
         reloadStore: async () => {
-          try { const st = await DB.get("projectsStore"); if (st && st.schema_version && (!S.projStore || Date.parse(st.updated_at) > Date.parse(S.projStore.updated_at || 0))) S.projStore = R.readStore(st); } catch (e) {}
+          try { const st = await DB.get("projectsStore"); if (st && st.schema_version && (!S.projStore || Date.parse(st.updated_at) > Date.parse(S.projStore.updated_at || 0))) { S.projStore = R.readStore(st); rememberProjBase(S.projStore); } } catch (e) {}
         }
       });
     } else S._kbTab.render();
@@ -1794,18 +1820,19 @@
   function findTask(id) { for (const p of (S.projStore ? S.projStore.plans : [])) { const t = p.tasks.find(x => x.id === id); if (t) return { p, t }; } return null; }
   const projOps = {
     addPlan(name) { const e = R.namedProblem(name, "plan"); if (e) return e; if (!S.projStore) S.projStore = { schema_version: 1, updated_at: new Date().toISOString(), plans: [], rejects: [] };
-      const id = projUid("PLAN"); S.projStore.plans.push({ id, name: name.trim(), buckets: [{ id: projUid("B"), name: "To do" }], tasks: [] }); S.projPlan = id; saveStore(); return null; },
-    renamePlan(id, name) { const e = R.namedProblem(name, "plan"); if (e) return e; const p = S.projStore.plans.find(x => x.id === id); p.name = name.trim(); saveStore(); return null; },
-    deletePlan(id) { S.projStore.plans = S.projStore.plans.filter(x => x.id !== id); if (S.projPlan === id) S.projPlan = ""; saveStore(); return null; },
-    addBucket(planId, name) { const e = R.namedProblem(name, "bucket"); if (e) return e; const p = S.projStore.plans.find(x => x.id === planId); if (!p) return "pick a plan first"; p.buckets.push({ id: projUid("B"), name: name.trim() }); saveStore(); return null; },
-    renameBucket(planId, id, name) { const e = R.namedProblem(name, "bucket"); if (e) return e; const b = S.projStore.plans.find(x => x.id === planId).buckets.find(x => x.id === id); b.name = name.trim(); saveStore(); return null; },
-    deleteBucket(planId, id) { const p = S.projStore.plans.find(x => x.id === planId); if (p.tasks.some(t => t.bucketId === id)) return "move or delete the bucket's tasks first"; p.buckets = p.buckets.filter(x => x.id !== id); saveStore(); return null; },
+      const id = projUid("PLAN"); S.projStore.plans.push({ id, name: name.trim(), buckets: [{ id: projUid("B"), name: "To do" }], tasks: [] }); S.projPlan = id; saveStore({ surface: "projects" }); return null; },
+    renamePlan(id, name) { const e = R.namedProblem(name, "plan"); if (e) return e; const p = S.projStore.plans.find(x => x.id === id); p.name = name.trim(); saveStore({ surface: "projects" }); return null; },
+    deletePlan(id) { S.projStore.plans = S.projStore.plans.filter(x => x.id !== id); if (S.projPlan === id) S.projPlan = ""; saveStore({ surface: "projects" }); return null; },
+    addBucket(planId, name) { const e = R.namedProblem(name, "bucket"); if (e) return e; const p = S.projStore.plans.find(x => x.id === planId); if (!p) return "pick a plan first"; p.buckets.push({ id: projUid("B"), name: name.trim() }); saveStore({ surface: "projects" }); return null; },
+    renameBucket(planId, id, name) { const e = R.namedProblem(name, "bucket"); if (e) return e; const b = S.projStore.plans.find(x => x.id === planId).buckets.find(x => x.id === id); b.name = name.trim(); saveStore({ surface: "projects" }); return null; },
+    deleteBucket(planId, id) { const p = S.projStore.plans.find(x => x.id === planId); if (p.tasks.some(t => t.bucketId === id)) return "move or delete the bucket's tasks first"; p.buckets = p.buckets.filter(x => x.id !== id); saveStore({ surface: "projects" }); return null; },
     saveTask(planId, t) { const p = S.projStore.plans.find(x => x.id === planId); if (!p) return "pick a plan first";
       if (t.status === "completed") { t.percent = 100; t.completedOn = t.completedOn || S.today; } else { t.completedOn = null; if (t.status === "notStarted" && t.percent === 100) t.percent = 0; }
       const e = R.taskProblem(t, new Set(p.buckets.map(b => b.id))); if (e) return e;
-      const n = R.normTask(t), i = p.tasks.findIndex(x => x.id === t.id); if (i >= 0) p.tasks[i] = n; else p.tasks.push(n); saveStore(); return null; },
-    setPinned(id, on) { const p = S.projStore.plans.find(x => x.id === id); if (!p) return "no such plan"; p.pinned = !!on; saveStore(); return null; },
-    deleteTask(id) { const f = findTask(id); if (!f) return "no such task"; f.p.tasks = f.p.tasks.filter(x => x.id !== id); saveStore(); return null; },
+      const n = R.normTask(t), i = p.tasks.findIndex(x => x.id === t.id); if (i >= 0) p.tasks[i] = n; else p.tasks.push(n);
+      return saveStore({ surface: "projects" }).then(r => r && r.conflict ? "conflict" : (r && (r.ok || r.example) ? null : (r && r.locked ? "Locked.  Unlock to edit." : "not saved"))); },
+    setPinned(id, on) { const p = S.projStore.plans.find(x => x.id === id); if (!p) return "no such plan"; p.pinned = !!on; saveStore({ surface: "projects" }); return null; },
+    deleteTask(id) { const f = findTask(id); if (!f) return "no such task"; f.p.tasks = f.p.tasks.filter(x => x.id !== id); saveStore({ surface: "projects" }); return null; },
   };
   function setOwner(id, name) {
     const f = findTask(id); if (!f) return false;
@@ -1877,11 +1904,11 @@
     draw(); document.body.appendChild(d); d.querySelector("#pd-title").focus();
     d.addEventListener("change", e => { const i = e.target.dataset.ck; if (i != null) { read(); t.checklist[+i].done = e.target.checked; draw(); } });
     d.addEventListener("keydown", e => { if (e.target.id === "pd-cknew" && e.key === "Enter") { e.preventDefault(); const x = e.target.value.trim(); if (!x) return; read(); t.checklist.push({ id: projUid("C"), title: x, done: false }); draw(); d.querySelector("#pd-cknew").focus(); } });
-    d.addEventListener("click", e => {
+    d.addEventListener("click", async e => {
       if (e.target.dataset.ckdel != null) { read(); t.checklist.splice(+e.target.dataset.ckdel, 1); draw(); return; }
       if (e.target.id === "pd-cancel" || e.target === d) return closeTaskEditor();
       if (e.target.id === "pd-del") { if (!confirm("Delete this task?")) return; projOps.deleteTask(t.id); closeTaskEditor(); toast("Task deleted."); return; }
-      if (e.target.id === "pd-save") { read(); const err = projOps.saveTask(planId, t); if (err) { d.querySelector("#pd-err").textContent = "⚠ " + err; return; }
+      if (e.target.id === "pd-save") { read(); const err = await projOps.saveTask(planId, t); if (err === "conflict") { closeTaskEditor(); return; } if (err) { d.querySelector("#pd-err").textContent = "⚠ " + err; return; }
         if (!S.projExample) { const ch = !was ? "added" : was.status !== t.status ? (R.PROJ_STATUS_WORD[t.status] || t.status) + (t.status === "inProgress" ? ` (${t.percent}%)` : "") : was.percent !== t.percent ? `${t.percent}% done` : null;
           noteForNotebook("project", `${p.name} › ${t.title}`, nbTyped, ch ? (ch === "added" ? "task added" : "now " + ch) : null); }   // 00.11.002 (1C)
         closeTaskEditor(); toast("Task saved."); }
@@ -1922,10 +1949,13 @@
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast(`Exported ${word}: ${name}`);
   }
-  function importPlanner() {
+  async function importPlanner() {
     if (!S.projFeed) { toast("No Planner export (projects.json.enc) found."); return; }
     if (S.projExample) { toast("Load your real data first."); return; }
-    const r = R.storeFromFeed(S.projFeed, S.projStore, new Date().toISOString()); S.projStore = R.readStore(r.store); S.projPlan = ""; saveStore(); toast(`Imported ${r.added} task(s) from the Planner export.`);
+    if (await rejectIfNewerProj("projects")) return;
+    const r = R.storeFromFeed(S.projFeed, S.projStore, new Date().toISOString()); S.projStore = R.readStore(r.store); S.projPlan = "";
+    const saved = await saveStore({ surface: "projects" });
+    if (saved && saved.ok) toast(`Imported ${r.added} task(s) from the Planner export.`);
   }
   // ---- 00.08.000 Front and center strip (pinned plans) and File → Import project JSON… ----
   function pinnedHtml(where) {
@@ -1937,7 +1967,7 @@
     return `<section class="fcstrip" id="fc-${where}" aria-labelledby="fch-${where}"><h2 class="fch" id="fch-${where}">📌 Front and center <span class="badge" aria-label="${n} open task${n === 1 ? "" : "s"}">${n}</span><span class="faint fcnote">pinned until every task is completed</span></h2>
       ${st.map(p => `<div class="fcplan"><div class="fcpn">${esc(p.name)} <span class="faint">· ${p.open} open of ${p.total}${p.overdue ? ` · <span class="fcover">${p.overdue} overdue</span>` : ""}</span></div><div role="list">${p.tasks.map(row).join("")}</div></div>`).join("")}</section>`;
   }
-  function importProjectJson(name, text) {
+  async function importProjectJson(name, text) {
     if (S.projExample || (S.snap && S.snap.example)) { toast("⚠ Load your real data first: a project file is never mixed with EXAMPLE DATA. Nothing was imported."); return; }   // X1
     if (!canSaveToFolder()) { toast("⚠ Import project JSON needs an encrypted, unlocked Data folder (File → Encryption…), so the projects are never kept unencrypted. Nothing was imported."); return; }
     if (text.length > R.IMPORT_MAX) { toast(`⚠ ${name} is too large to be a project file. Nothing was imported.`); return; }
@@ -1945,8 +1975,10 @@
     let r; try { r = R.importProjectFile(raw, S.projStore, new Date().toISOString()); } catch (e) { toast(`⚠ ${name}: ${e.message}. Nothing was imported.`); return; }
     S.importRejects = r.rejects;
     if (r.rejects.length) { toast(`⚠ ${name}: nothing imported, ${r.rejects.length} problem(s): ${r.rejects.slice(0, 3).join("; ")}${r.rejects.length > 3 ? "; …" : ""}`); return; }
-    S.projStore = R.readStore(r.store); S.projPlan = r.planIds.length === 1 ? r.planIds[0] : ""; saveStore();
-    toast(`Imported ${r.added} task(s) from ${name}${r.skipped ? `; ${r.skipped} already here, kept as they are` : ""}. Saved encrypted. ${name} itself is not encrypted: delete it now.`);
+    if (await rejectIfNewerProj("projects")) return;
+    S.projStore = R.readStore(r.store); S.projPlan = r.planIds.length === 1 ? r.planIds[0] : "";
+    const saved = await saveStore({ surface: "projects" });
+    if (saved && saved.ok) toast(`Imported ${r.added} task(s) from ${name}${r.skipped ? `; ${r.skipped} already here, kept as they are` : ""}. Saved encrypted. ${name} itself is not encrypted: delete it now.`);
   }
   // ---------- 00.09.000 Accounts: strategic account plans (read-only), contacts, open loops into Projects ----------
   // Plan rev 3 decisions: account plans are read-only here (they change in the notebook, then are imported again); open loops go into
@@ -1971,8 +2003,9 @@
     if (!canSaveToFolder()) { toast(`⚠ ${what} needs an encrypted, unlocked Data folder (File → Encryption…), so it is never kept unencrypted. Nothing was imported.`); return true; }
     return false;
   }
-  function importAccountFiles(files) {
+  async function importAccountFiles(files) {
     if (importRefused("Importing account plans")) return null;
+    if (await rejectIfNewerProj("accounts")) return null;
     const now = new Date().toISOString(), r = A.importAccounts(files, S.accStore, now);
     S.accRejects = r.rejects;
     if (r.rejects.length) { toast(`⚠ Nothing imported, ${r.rejects.length} problem(s): ${r.rejects.slice(0, 3).join("; ")}${r.rejects.length > 3 ? "; …" : ""}`); render(); return r; }
@@ -1985,9 +2018,14 @@
       const s = A.syncLoops(a, ps, now, prev, { rename: "confirm" }); ps = s.projStore; created += s.created; linked += s.linked; updated += s.updated; a.loopRefs = s.refs; a.pendingRenames = s.renames; asks += s.renames.length; });
     const chk = R.readStore(ps);
     if (chk.rejects.length) { toast(`⚠ Nothing imported: an open loop would not save in Projects (${chk.rejects[0]}).`); return r; }
+    if (await rejectIfNewerProj("accounts")) return r;
     S.accStore = r.store; if (r.slugs.length === 1) S.accSel = r.slugs[0];
+    if (created || updated || linked || !S.projStore) {
+      S.projStore = chk;
+      const saved = await saveStore({ surface: "accounts" });
+      if (!saved || !saved.ok) return r;
+    }
     saveAccounts("accounts");
-    if (created || updated || linked || !S.projStore) { S.projStore = chk; saveStore(); }
     toast(`Imported ${r.slugs.length} account plan(s) (${r.added} new, ${r.changed} changed, ${r.same} unchanged). Open loops: ${created} added to Projects, ${linked} already there${asks ? `, ${asks} possible rename(s) or repeated loop(s): choose Same task or New task on the Accounts tab` : ""}. Saved encrypted. Delete the plain .md copies you picked if they aren't in your notebook.`);
     return r;
   }
@@ -2071,15 +2109,19 @@ ${ask}
     const gt = e.target.closest && e.target.closest("[data-accgo-task]"); if (gt) { const f = findTask(gt.dataset.accgoTask); if (f) { S.projPlan = f.p.id; setView("projects"); taskEditor(f.p.id, f.t); } return true; }
     const rn = e.target.closest && e.target.closest("[data-accren]"); if (rn) { renameChoice(rn.dataset.accren, rn.dataset.loop, rn.dataset.ch); return true; }
     const mv = e.target.closest && e.target.closest("[data-accmove]"); if (mv) { const a = S.accStore && S.accStore.accounts.find(x => x.slug === mv.dataset.accmove); if (!a) return true;
-      const r = A.createNextMove(a, S.projStore, new Date().toISOString()); if (r.created) { const chk = R.readStore(r.projStore); if (chk.rejects.length) { toast("⚠ Could not create the task: " + chk.rejects[0]); return true; } S.projStore = chk; saveStore(); toast("Created the next move in Projects. Projects owns its owner, due date and status from now on."); } return true; }
+      (async () => { if (await rejectIfNewerProj("accounts")) return; const r = A.createNextMove(a, S.projStore, new Date().toISOString()); if (r.created) { const chk = R.readStore(r.projStore); if (chk.rejects.length) { toast("⚠ Could not create the task: " + chk.rejects[0]); return; } S.projStore = chk; const saved = await saveStore({ surface: "accounts" }); if (saved && saved.ok) toast("Created the next move in Projects. Projects owns its owner, due date and status from now on."); } })(); return true; }
     return false;
   }
-  function renameChoice(slug, loopId, choice) {
+  async function renameChoice(slug, loopId, choice) {
     const a = S.accStore && S.accStore.accounts.find(x => x.slug === slug), q = a && (a.pendingRenames || []).find(x => x.loopId === loopId); if (!q) return false;
     let r; try { r = A.resolveRename(a, S.projStore, q, choice, new Date().toISOString()); } catch (e) { toast("⚠ " + e.message); return false; }
     const chk = R.readStore(r.projStore); if (chk.rejects.length) { toast("⚠ Could not save the task: " + chk.rejects[0]); return false; }
+    if (await rejectIfNewerProj("accounts")) return false;
     S.projStore = chk; a.loopRefs = Object.assign({}, a.loopRefs, { [loopId]: r.taskId }); a.pendingRenames = a.pendingRenames.filter(x => x !== q);
-    S.accStore.updated_at = new Date().toISOString(); saveStore(); saveAccounts("accounts");
+    S.accStore.updated_at = new Date().toISOString();
+    const saved = await saveStore({ surface: "accounts" });
+    if (!saved || !saved.ok) return false;
+    saveAccounts("accounts");
     if (q.kind === "recur") toast(choice === "same" ? "Same task: the completed task was reopened with the loop's new date." : "New task made for the repeated loop; the completed task is left as it is.");
     else toast(choice === "same" ? "Same task: the title was updated; the old title is kept in the task's notes." : "New task made; the old task is left as it is.");
     return true;
@@ -2094,7 +2136,7 @@ ${ask}
     if (S.snap && S.snap.example) return;
     if (feeds.calendar && (!S.calFeed || S.calExample || Date.parse(feeds.calendar.generated_at) >= Date.parse(S.calFeed.generatedAt))) { S.calFeed = R.readCalendar(feeds.calendar); S.calExample = false; track(DB.set("calendarSnap", feeds.calendar)); }
     if (feeds.projects && (!S.projFeed || S.projExample || Date.parse(feeds.projects.generated_at) >= Date.parse(S.projFeed.generatedAt))) { S.projFeed = R.readProjects(feeds.projects); S.projExample = false; track(DB.set("projectsFeed", feeds.projects)); }
-    if (feeds.projstore && (!S.projStore || S.projExample || Date.parse(feeds.projstore.updated_at) > Date.parse(S.projStore.updated_at))) { S.projStore = R.readStore(feeds.projstore); S.projExample = false; track(DB.set("projectsStore", feeds.projstore)); }
+    if (feeds.projstore && (!S.projStore || S.projExample || Date.parse(feeds.projstore.updated_at) > Date.parse(S.projStore.updated_at))) { S.projStore = R.readStore(feeds.projstore); S.projExample = false; rememberProjBase(S.projStore); Promise.resolve(track(DB.set("projectsStore", feeds.projstore))).then(() => broadcastKanban()); }
     else if (feeds.projstore && S.projStore && !S.projExample && Date.parse(S.projStore.updated_at) > Date.parse(feeds.projstore.updated_at)) S.projDirty = true;   // 00.11.001: edits cached here but never saved (e.g. a refused hub write) are saved again on their own
     if (feeds.accstore && (!S.accStore || S.accExample || Date.parse(feeds.accstore.updated_at) > Date.parse(S.accStore.updated_at))) { S.accStore = A.readAccStore(feeds.accstore); S.accExample = false; track(DB.set("accountsStore", feeds.accstore)); }
     if (feeds.contacts && (!S.contacts || S.accExample || Date.parse(feeds.contacts.updated_at) > Date.parse(S.contacts.updated_at))) { S.contacts = A.readContacts(feeds.contacts); track(DB.set("contacts", feeds.contacts)); }
@@ -2813,9 +2855,10 @@ ${ask}
     document.addEventListener("keydown", e => { if (e.key === "Escape") { const d = $("#touchdlg") || $("#tl-review"); if (d) d.remove(); } });
     document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target && e.target.closest && e.target.closest(".tbpast") && e.target.tagName === "INPUT") { e.preventDefault(); addPast(); } });
   }
-  function importKanbanFiles(files) {
+  async function importKanbanFiles(files) {
     if (S.projExample) { toast("Import needs an encrypted, unlocked Data folder (not EXAMPLE DATA)."); return; }
     if (!canSaveToFolder()) { toast("Import needs an encrypted, unlocked Data folder (File → Encryption…)."); return; }
+    if (await rejectIfNewerProj("board")) return;
     const K = DASH.kanban; let last = S.projStore;
     for (const pair of files) {
       const name = pair[0], text = pair[1];
@@ -2841,7 +2884,9 @@ ${ask}
         }
       }
     }
-    S.projStore = last; saveStore(); toast("Kanban JSON imported.");
+    S.projStore = last;
+    const saved = await saveStore({ surface: "board" });
+    if (saved && saved.ok) toast("Kanban JSON imported.");
   }
   function exportKanbanFile() {
     if (S.vault && S.vault.kr && !S.vault.key) { toast(DASH.kanban.COPY.unlockFirst); return; }
@@ -2902,7 +2947,7 @@ ${ask}
   }
   function closeMenus() { document.querySelectorAll(".mtop").forEach(b => { b.setAttribute("aria-expanded", "false"); b.nextElementSibling.classList.add("hidden"); }); }
 
-  window.DASH.app = { qa: { track, writeFailCount: () => writeFails.length, clearFails: () => { writeFails.length = 0; } }, nbOps: { attachNotebook, saveNotebookToken, nbForget, openSamDrawer, samLoad, openOutbox, sendOutbox, queueNote, noteForNotebook, openSnapshotFile, runRetry: () => { clearTimeout(retryT); retryT = null; return runRetry(); }, focusDone: id => focusDone(id) }, saveLinksNow: () => saveLinks(true), timeOps: { loadTime, saveTime, timerStart, timerStop, tEntries, importReportFiles, logTouch, renderAgenda }, state: S, useSnapshot, render, REV, flush, syncNow, recompute, commit, innerName, writeOwn, hubConnect, hubForget, setFlag, focusModel, checkTz, setOwner, projectsModel, saveStore, projOps, accountsModel, importAccountFiles, importContactsFile, renameChoice };
+  window.DASH.app = { qa: { track, writeFailCount: () => writeFails.length, clearFails: () => { writeFails.length = 0; } }, nbOps: { attachNotebook, saveNotebookToken, nbForget, openSamDrawer, samLoad, openOutbox, sendOutbox, queueNote, noteForNotebook, openSnapshotFile, runRetry: () => { clearTimeout(retryT); retryT = null; return runRetry(); }, focusDone: id => focusDone(id) }, saveLinksNow: () => saveLinks(true), timeOps: { loadTime, saveTime, timerStart, timerStop, tEntries, importReportFiles, logTouch, renderAgenda }, state: S, useSnapshot, render, REV, flush, syncNow, recompute, commit, innerName, writeOwn, hubConnect, hubForget, setFlag, focusModel, checkTz, setOwner, projectsModel, saveStore, projOps, accountsModel, importAccountFiles, importContactsFile, renameChoice, conflictCopy };
   window.addEventListener("beforeunload", e => { if (pending.size) { e.preventDefault(); e.returnValue = ""; } });
   boot();
 })();

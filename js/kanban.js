@@ -36,6 +36,35 @@
   const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   const MONTH_RE = /^\d{4}-\d{2}$/;
   const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+  // Shipped example plan ids (examples/example-projects.js). Used to refuse a stripped example store.
+  const EXAMPLE_PLAN_IDS = ["PLAN-A", "PLAN-B", "PLAN-W2", "PLAN-W6", "PLAN-W10", "PLAN-BL", "PLAN-DN"];
+  const EXAMPLE_WAIT_AGES = { "PLAN-W2": 2, "PLAN-W6": 6, "PLAN-W10": 10 };
+
+  function incomingCardIds(raw) {
+    if (!raw || typeof raw !== "object") return [];
+    if (Array.isArray(raw.cards)) return raw.cards.map(c => c && c.id).filter(Boolean);
+    if (Array.isArray(raw.plans)) return raw.plans.map(c => c && c.id).filter(Boolean);
+    return [];
+  }
+  function looksLikeExample(raw) {
+    if (!raw || typeof raw !== "object") return false;
+    if (raw.example) return true;
+    if (typeof raw.notice === "string" && /EXAMPLE DATA/i.test(raw.notice)) return true;
+    const ids = incomingCardIds(raw);
+    return ids.length > 0 && ids.every(id => EXAMPLE_PLAN_IDS.indexOf(id) >= 0);
+  }
+  function applyExampleWaitingAges(store, today) {
+    if (!store || !Array.isArray(store.plans) || !today) return store;
+    store.plans.forEach(p => {
+      if (p && EXAMPLE_WAIT_AGES[p.id] != null) p.waiting_since = addDays(today, -EXAMPLE_WAIT_AGES[p.id]);
+    });
+    return store;
+  }
+  function cardRef(card, index) {
+    const id = card && card.id || "";
+    const name = (card && (card.project || card.name)) || "";
+    return "card " + (index + 1) + (name ? ' "' + name + '"' : "") + (id ? " (" + id + ")" : "");
+  }
 
   function addDays(ymd, n) {
     const r = R();
@@ -319,32 +348,46 @@
     if (!incoming || !incoming.card_id) return false;
     return existing.card_id === incoming.card_id && String(existing.reason || "") === String(incoming.reason || "");
   }
-  function importFieldProblems(store) {
+  function importFieldProblems(store, cards) {
     const drops = [];
     if (!store || !Array.isArray(store.plans)) return drops;
     const rules = R();
-    store.plans.forEach((p, i) => {
-      const at = "plan " + (i + 1);
+    const list = Array.isArray(cards) && cards.length ? cards : store.plans.map((p, i) => ({ id: p.id, project: p.name, _idx: i }));
+    list.forEach((c, i) => {
+      const p = store.plans.find(x => x.id === c.id);
+      if (!p) return;
+      const at = cardRef(c, c._idx != null ? c._idx : i);
       if (typeof p.account === "string" && p.account.trim() && p.account.length > 80) drops.push(at + ": account is too long (80 max)");
       if (typeof p.one_thing_next === "string" && p.one_thing_next.length > 200) drops.push(at + ": next action is too long (200 max)");
       if (typeof p.notes === "string" && p.notes.length > 2000) drops.push(at + ": notes are too long (2000 max)");
       if (typeof p.owner_or_waiting_on === "string" && p.owner_or_waiting_on.length > 200) drops.push(at + ": owner / waiting on is too long (200 max)");
       const bIds = new Set((p.buckets || []).map(b => b.id));
-      (p.tasks || []).forEach((t, j) => {
+      (p.tasks || []).forEach((task, j) => {
         if (rules.taskProblem) {
-          const e = rules.taskProblem(t, bIds);
+          const e = rules.taskProblem(task, bIds);
           if (e) drops.push(at + " task " + (j + 1) + ": " + e);
         }
       });
     });
     return drops;
   }
+  function relabelStoreRejects(rejects, store, cards) {
+    return (rejects || []).map(msg => {
+      const m = /^(plan )(\d+)( task \d+)?: (.*)$/.exec(msg);
+      if (!m || !store || !Array.isArray(store.plans)) return msg;
+      const p = store.plans[Number(m[2]) - 1];
+      if (!p) return msg;
+      const idx = (cards || []).findIndex(c => c && c.id === p.id);
+      if (idx < 0) return msg;
+      return cardRef(cards[idx], idx) + (m[3] || "") + ": " + m[4];
+    });
+  }
   function importKanbanJson(raw, store, nowIso, today, opts) {
     opts = opts || {};
     const confirmPlanIds = new Set(opts.confirmPlanIds || []);
     const skipPlanIds = new Set(opts.skipPlanIds || []);
     if (!raw || typeof raw !== "object") return { store: null, rejects: ["Kanban JSON is not an object"] };
-    if (raw.example === true) return { store: null, rejects: [COPY.exampleImport] };
+    if (looksLikeExample(raw)) return { store: null, rejects: [COPY.exampleImport] };
     const rejects = [];
     let cards = [];
     let incomingToday = null;
@@ -408,13 +451,13 @@
       out.kanban_seed_generated = raw.generated;
       out.kanban_seed_imported_at = nowIso;
     }
-    const fieldErrs = importFieldProblems(out);
+    const fieldErrs = importFieldProblems(out, cards);
     if (fieldErrs.length) return { store: null, rejects: fieldErrs, needsConfirm: null };
     const rules = R();
     if (rules.readStore) {
       try {
         const checked = rules.readStore(Object.assign({ schema_version: 1 }, out));
-        if (checked.rejects && checked.rejects.length) return { store: null, rejects: checked.rejects, needsConfirm: null };
+        if (checked.rejects && checked.rejects.length) return { store: null, rejects: relabelStoreRejects(checked.rejects, checked, cards), needsConfirm: null };
         if (out.today_one_thing) checked.today_one_thing = out.today_one_thing;
         if (out.kanban_seed_generated) checked.kanban_seed_generated = out.kanban_seed_generated;
         if (out.kanban_seed_imported_at) checked.kanban_seed_imported_at = out.kanban_seed_imported_at;
@@ -423,7 +466,8 @@
         return { store: null, rejects: [e.message || String(e)], needsConfirm: null };
       }
     }
-    return { store: out, rejects: [], needsConfirm: null, added: cards.length, needsOneThing: (incomingToday && incomingToday.needsPick) ? incomingToday : null };
+    const bannerEmpty = !out.today_one_thing || !out.today_one_thing.card_id;
+    return { store: out, rejects: [], needsConfirm: null, added: cards.length, needsOneThing: (incomingToday && incomingToday.needsPick && bannerEmpty) ? incomingToday : null };
   }
 
   function exportKanbanJson(store, today) {
@@ -459,6 +503,7 @@
     accentForCard, waitingAgeDays, movePlanToColumn,
     tickTodo, untickTodo, markTodoWaiting, markTodoOpen,
     importKanbanJson, exportKanbanJson, wordingOk, addDays, diffDays,
-    readIncomingToday, importFieldProblems, isPreviousTodayDefault
+    readIncomingToday, importFieldProblems, isPreviousTodayDefault,
+    looksLikeExample, applyExampleWaitingAges, cardRef, EXAMPLE_PLAN_IDS
   };
 })(typeof window !== "undefined" ? window : globalThis);

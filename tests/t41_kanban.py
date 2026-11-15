@@ -64,6 +64,17 @@ def synth_drop(pg, card_id, dest_col, root="#view-kanban"):
       return { ok: true, dropped: dropped };
     }""", [card_id, dest_col, root])
 
+def write_newer_unbroadcast(pg, mut_js=""):
+    """Write a newer projects store to IndexedDB only, with no BroadcastChannel message (hub/folder sync shape)."""
+    return pg.evaluate("""async mut => {
+      const st = JSON.parse(JSON.stringify(DASH.app.state.projStore));
+      if (mut) (new Function('st', mut))(st);
+      const t0 = Date.parse(st.updated_at || Date.now());
+      st.updated_at = new Date(t0 + 120000).toISOString();
+      await DASH.db.set('projectsStore', st);
+      return st.updated_at;
+    }""", mut_js)
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
@@ -98,14 +109,18 @@ with sync_playwright() as p:
     check(pg.query_selector("#view-kanban .kb-col .kb-drop") is None, "dashed drop boxes show only in empty columns (example columns have cards)")
     check(pg.query_selector("#view-kanban .kb-card[data-id='PLAN-W2']") is not None and pg.query_selector("#view-kanban .kb-card[data-id='PLAN-W6']") is not None and pg.query_selector("#view-kanban .kb-card[data-id='PLAN-W10']") is not None, "example data fills Waiting with 2/6/10-day cards (as of the example date)")
     ages = pg.evaluate("""() => {
-      const today = '2026-10-19';
+      const today = DASH.app.state.today;
       return ['PLAN-W2','PLAN-W6','PLAN-W10'].map(id => {
         const p = DASH.app.state.projStore.plans.find(x => x.id === id);
         const a = DASH.kanban.accentForCard(DASH.kanban.planToCard(p, today), today);
-        return { id, key: a.key, color: a.color, label: a.label };
+        return { id, since: p.waiting_since, key: a.key, color: a.color, label: a.label };
       });
     }""")
-    check(ages and ages[0]["key"] == "wait-new" and ages[1]["key"] == "wait-mid" and ages[2]["key"] == "wait-long", f"waiting ages 2/6/10 days as of 2026-10-19 ({ages})")
+    check(ages and ages[0]["key"] == "wait-new" and ages[1]["key"] == "wait-mid" and ages[2]["key"] == "wait-long", f"waiting ages 2/6/10 days relative to today ({ages})")
+    w2, w6, w10 = (accent_of(pg, i, "#view-kanban") for i in ("PLAN-W2", "PLAN-W6", "PLAN-W10"))
+    check(w2 and w2["tag"] == "Waiting 2d" and w2["border"] == WAIT_RGB, f"on-screen PLAN-W2 is blue at 2 days ({w2})")
+    check(w6 and w6["tag"] == "Waiting 6d" and w6["border"] == SOON_RGB, f"on-screen PLAN-W6 is amber at 6 days ({w6})")
+    check(w10 and w10["tag"] == "Waiting 10d" and w10["border"] == OVERDUE_RGB, f"on-screen PLAN-W10 is red at 10 days ({w10})")
     waiton = pg.evaluate("getComputedStyle(document.querySelector('#view-kanban .kb-waiton-acc') || document.createElement('div')).color")
     check(waiton not in ("", "rgba(0, 0, 0, 0)"), f"Waiting-on line is styled ({waiton})")
     pg.click('#view-kanban [data-kb=rail][data-col=done]'); pg.wait_for_selector("#view-kanban .kb-card[data-id='PLAN-DN']")
@@ -410,6 +425,41 @@ with sync_playwright() as p:
     stand.wait_for_timeout(200); stand.evaluate("DASH.app.flush()")
     mac.wait_for_function("() => (DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NEXT') || {}).column === 'now'", timeout=10000)
     check(sd3.get("ok") and mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NEXT').column") == "now" and mac.evaluate("DASH.app.state.view") == "focus", f"main window on Focus hears the standalone move (PLAN-NEXT → now) ({sd3})")
+
+    # N3 / N2: a newer unbroadcast IDB write is not overwritten by a board move; the toast names the board
+    mac.click('.tab[data-view="kanban"]'); mac.wait_for_selector("#view-kanban .kb-card[data-id='PLAN-NEXT']")
+    if mac.query_selector("#kbeditor"):
+        mac.keyboard.press("Escape"); mac.wait_for_timeout(100)
+    col_before = mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NEXT').column")
+    write_newer_unbroadcast(mac, "const p = st.plans.find(x => x.id === 'PLAN-WAIT'); if (p) p.column = 'backlog';")
+    mac.wait_for_timeout(150)
+    sd4 = synth_drop(mac, "PLAN-NEXT", "waiting", "#view-kanban")
+    mac.wait_for_timeout(400)
+    tmsg = mac.inner_text("#toast") if mac.query_selector("#toast") else ""
+    check("The board was updated in another window" in tmsg and "not saved" in tmsg, f"conflict toast names the board ({tmsg[:140]})")
+    check(mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-NEXT').column") == col_before, "board move is not saved over a newer unbroadcast store")
+    check(mac.evaluate("DASH.app.state.projStore.plans.find(p => p.id === 'PLAN-WAIT').column") == "backlog", "the newer unbroadcast column change is kept after the conflict")
+
+    # N2: Import Kanban JSON after an unbroadcast newer write is refused and does not drop the other window's plan
+    write_newer_unbroadcast(mac, """
+      st.plans.push({ id: 'PLAN-SYNC', name: 'Sync Marker Plan', account: 'Acme Fab', column: 'backlog', order: 0,
+        buckets: [{ id: 'B-SYNC', name: 'To do' }], tasks: [] });
+    """)
+    mac.wait_for_timeout(150)
+    n_before = mac.evaluate("DASH.app.state.projStore.plans.length")
+    with mac.expect_file_chooser() as fc:
+        mac.click('.mtop:has-text("File")'); mac.click("[data-act=importKanbanJson]")
+    extra = tmp / "kanban-after-sync.json"
+    extra.write_text(json.dumps({
+        "notice": "Restricted - Internal Use Only",
+        "cards": [{ "id": "PLAN-Z9", "project": "After Sync Card", "account": "Acme Fab", "column": "now",
+                    "todos": [{ "id": "T-Z9", "text": "A short to-do", "status": "open" }] }]
+    }))
+    fc.value.set_files(str(extra)); mac.wait_for_timeout(500)
+    tmsg = mac.inner_text("#toast") if mac.query_selector("#toast") else ""
+    check("updated in another window" in tmsg and "Kanban JSON imported." not in tmsg, f"import after an unbroadcast newer write is refused ({tmsg[:140]})")
+    check(mac.evaluate("DASH.app.state.projStore.plans.some(p => p.id === 'PLAN-SYNC')") and mac.evaluate("!DASH.app.state.projStore.plans.some(p => p.id === 'PLAN-Z9')"), "import does not overwrite the newer store or add the imported card")
+    check(mac.evaluate("DASH.db.get('projectsStore').then(s => !!(s && (s.plans || []).some(p => p.id === 'PLAN-SYNC')))"), "IndexedDB still holds the unbroadcast plan after the refused import")
 
     # sentinels must not leak into enc files or the IDB envelope
     names = sorted(os.listdir(data))
