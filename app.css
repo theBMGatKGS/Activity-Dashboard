@@ -14,10 +14,12 @@ button,select,input{font:inherit;color:inherit}
 .muted{color:var(--muted)} .faint{color:var(--faint)}
 a{color:var(--info)}
 /* header */
-.top{position:sticky;top:0;z-index:50;height:36px;background:#000;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 14px}
+.top{position:sticky;top:0;z-index:50;height:56px;background:#000;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 14px}
 .brand{display:flex;align-items:center;gap:10px}
-.avatar{width:24px;height:24px;border-radius:50%;object-fit:cover;border:1px solid var(--line);display:block}
-.avatar-fb{width:24px;height:24px;border-radius:50%;background:var(--navy);border:1px solid var(--line);display:none;align-items:center;justify-content:center;font-size:8.5px;font-weight:800;color:#fff}
+.brand-badge{height:48px;width:auto;display:block;object-fit:contain}
+.avatar-fb{height:48px;min-width:72px;padding:0 10px;border-radius:16px;background:#0b0e12;border:1px solid #C19039;display:none;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#F6F1EB;letter-spacing:.04em}
+.brand-text{display:flex;flex-direction:column;gap:1px;line-height:1.15}
+.bx-tagline{font-size:10px;font-weight:600;color:#4DBCB0;white-space:nowrap}
 .appname{font-weight:700;font-size:14px}
 .menubar{display:flex;gap:2px;margin-left:12px}
 .mtop{background:none;border:0;padding:4px 8px;border-radius:4px;cursor:pointer}
