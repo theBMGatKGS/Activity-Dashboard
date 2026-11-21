@@ -20,6 +20,7 @@ node "$HERE/nbinbox.test.js"
 node "$HERE/kanban.test.js"
 node --check tools/encrypt_file.js
 python3 "$HERE/check_no_real_data.py" "$ROOT"
+python3 "$HERE/t15_image_exempt.py"
 python3 "$HERE/test_make_log_js.py"
 python3 "$HERE/t11_offline.py"
 python3 "$HERE/t12_t16.py"

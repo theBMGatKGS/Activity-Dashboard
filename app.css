@@ -195,7 +195,7 @@ table.tbl select{background:var(--surface2);border:1px solid var(--line);border-
   --hl-bg:#0A0D0C; --hl-panel:#121715; --hl-line:#26302B; --hl-ink:#E4E9E5; --hl-muted:#8A968F; --hl-gold:#C8A25A;
   --hl-green:#36E07F; --hl-red:#E5484D; --hl-amber:#F5A623; --hl-blue:#4EA8FF;
   --hl-sans:"Space Grotesk",system-ui,sans-serif; --hl-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
-  background:var(--hl-bg);color:var(--hl-ink);font-family:var(--hl-sans);margin:-10px -14px -16px;padding:14px 22px 18px;min-height:calc(100vh - 36px)}
+  background:var(--hl-bg);color:var(--hl-ink);font-family:var(--hl-sans);margin:-10px -14px -16px;padding:14px 22px 18px;min-height:calc(100vh - 56px)}
 #view-focus :focus-visible{outline:2px solid var(--hl-gold);outline-offset:2px}
 #view-focus .muted,#view-focus .per,#view-focus .mt small,#view-focus .none,#view-focus .ffoot{color:var(--hl-muted)}
 #view-focus button{font-family:inherit;color:inherit}
@@ -584,7 +584,7 @@ a.t-usage:focus-visible{outline:2px solid var(--info);outline-offset:2px}
 @media screen and (max-width:1100px){.tiles4{grid-template-columns:repeat(3,102px)}}
 @media print{.usstrip,.tw.us{display:none!important}}
 /* 00.11.000: header timer bar (design timer-option-3) */
-.timerbar{position:sticky;top:36px;z-index:45;background:#05080b;border-bottom:1px solid var(--line);padding:0 14px}
+.timerbar{position:sticky;top:56px;z-index:45;background:#05080b;border-bottom:1px solid var(--line);padding:0 14px}
 .timerbar:empty{display:none}
 .tbrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:40px;padding:3px 0}
 .tbseg{display:inline-flex;border:1px solid var(--line);border-radius:5px;overflow:hidden}
@@ -683,7 +683,7 @@ a.t-usage:focus-visible{outline:2px solid var(--info);outline-offset:2px}
   --kb-overdue:#E54D2E; --kb-soon:#E0A100; --kb-later:#2AA876; --kb-none:#8A968F; --kb-wait-new:#4EA8FF;
   --hl-sans:"Space Grotesk",system-ui,sans-serif; --hl-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
 }
-#view-kanban { background:var(--hl-bg); color:var(--hl-ink); font-family:var(--hl-sans); min-height:calc(100vh - 36px - 40px); padding:10px 16px 16px; }
+#view-kanban { background:var(--hl-bg); color:var(--hl-ink); font-family:var(--hl-sans); min-height:calc(100vh - 56px - 40px); padding:10px 16px 16px; }
 html.kb-standalone { background:var(--hl-bg); }
 html.kb-standalone body { margin:0; background:var(--hl-bg); color:var(--hl-ink); font-family:var(--hl-sans); }
 .kb-page { display:flex; flex-direction:column; min-height:100vh; background:var(--hl-bg); color:var(--hl-ink); }
