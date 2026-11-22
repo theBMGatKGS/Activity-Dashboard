@@ -5,8 +5,9 @@ domains other than *.example and the two internal-rule domains; people outside t
 Git-ignored files (Data/inbox-snapshot.*, Data/notebook-log.js, exports) are skipped: they never get committed."""
 import pathlib, re, sys, fnmatch, hashlib, os
 
-# Hash-pinned T15 exemptions: pack-original rasters whose compressed streams match money/phone by chance.
-# A path is exempt only when sha256(file) equals the pin.  A changed byte is not exempt.
+# Hash-pinned T15 money/phone exemptions: pack-original rasters whose compressed streams match
+# money/phone by chance.  A path is exempt only when sha256(file) equals the pin; a changed byte is
+# not exempt.  Denylist, email, and domain checks still run on the file.
 T15_IMAGE_EXEMPT = {
     "assets/icon-maskable-512.png": "20d9daa2418f8658807e81df09e289b76b2c9c09e38c9d3c26f34dd5b9d97fd5",
 }
@@ -43,17 +44,17 @@ def scan(ROOT):
         rel = f.relative_to(ROOT).as_posix()
         if not f.is_file() or f.suffix not in TEXT or any(fnmatch.fnmatch(rel, g) for g in ignore) or rel.startswith(".git/"): continue
         if rel == "tests/check_no_real_data.py": continue
-        if rel in T15_IMAGE_EXEMPT:
-            digest = hashlib.sha256(f.read_bytes()).hexdigest()
-            if is_t15_image_exempt(rel, digest):
-                print(f"T15 exempted pinned image {rel} sha256 {digest[:12]}")
-                continue
         t = f.read_bytes().decode("latin-1") if f.suffix in (".png", ".woff2") else f.read_text(errors="ignore")
         for w in sorted(denied(t)): bad.append(f"{rel}: denylisted term {w}")
         for m in EMAIL.finditer(t):
             if not m.group(1).lower().endswith(".example"): bad.append(f"{rel}: email {m.group(0)}")
         noisy = f.suffix == ".woff2"   # compressed font bytes: money/phone patterns match random bytes, so only denylist, email and domain checks apply
         if rel == "tests/fixtures/example-guard-fixtures.json": noisy = True   # 00.07.000: explicit money/email guard fixtures (fictional); domain, denylist and email checks still apply
+        if rel in T15_IMAGE_EXEMPT:
+            digest = hashlib.sha256(f.read_bytes()).hexdigest()
+            if is_t15_image_exempt(rel, digest):
+                print(f"T15 money/phone exempted pinned image {rel} sha256 {digest[:12]}")
+                noisy = True
         for m in ([] if noisy else PHONE.finditer(t)): bad.append(f"{rel}: phone-like {m.group(0)}")
         for m in ([] if noisy else MONEY.finditer(t)):
             if not re.fullmatch(r"\$\d", m.group(0)): bad.append(f"{rel}: money {m.group(0)}")
