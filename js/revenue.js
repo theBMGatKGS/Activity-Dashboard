@@ -10,7 +10,8 @@
   const R = () => g.DASH.rules;
   const ESTIMATE_LABEL = "Estimate (public data).";
   const NO_PLAN_LABEL = "No plan yet";
-  const TIERS = { "Tier 1": 1, "Tier 2": 1, "Tier 3": 1 };
+  const TIER_NAMES = ["Tier 1", "Tier 2", "Tier 3"];
+  const TIERS = new Set(TIER_NAMES);
   const USD_RE = /_usd$/;
   const INT_RE = /^(0|[1-9]\d*)$/;
   const SHARE_RE = /^(0(?:\.\d+)?|1(?:\.0+)?)$/;
@@ -19,23 +20,15 @@
   const PROJECT_TEXT = ["account", "project", "location", "basis", "status_timing", "source"];
   const ACCOUNT_INT = ["projects", "mw", "fab_capex_usd", "addressable_low_usd", "addressable_high_usd", "capturable_low_usd", "capturable_high_usd", "capturable_mid_usd"];
   const PROJECT_INT = ["mw", "capex_usd", "addressable_low_usd", "addressable_high_usd"];
-  const OPTIONAL_INT = { mw: 1, fab_capex_usd: 1, capex_usd: 1 };
-  const OPTIONAL_TEXT = { plan_slug: 1, location: 1, basis: 1, status_timing: 1 };
+  const OPTIONAL_INT = Object.create(null);
+  OPTIONAL_INT.mw = 1; OPTIONAL_INT.fab_capex_usd = 1; OPTIONAL_INT.capex_usd = 1;
+  const OPTIONAL_TEXT = Object.create(null);
+  OPTIONAL_TEXT.plan_slug = 1; OPTIONAL_TEXT.location = 1; OPTIONAL_TEXT.basis = 1; OPTIONAL_TEXT.status_timing = 1;
   // Distinctive field names from this feed.  An export that contains any of them is refused.
   const EXPORT_KEYS = /\b(?:capturable_low_usd|capturable_high_usd|capturable_mid_usd|addressable_low_usd|addressable_high_usd|fab_capex_usd|capex_usd|revenue_tier|share_low|share_high|plan_slug|capturable_mid|DASH_REVENUE_POTENTIAL)\b/;
   let feed = null;
 
   function fail(msg) { throw new Error(msg); }
-
-  function asText(out) {
-    if (out == null) return "";
-    if (typeof out === "string") return out;
-    if (out instanceof Uint8Array) return new TextDecoder("latin1").decode(out);
-    if (typeof ArrayBuffer !== "undefined" && out instanceof ArrayBuffer) return new TextDecoder("latin1").decode(new Uint8Array(out));
-    if (out.bytes instanceof Uint8Array) return new TextDecoder("latin1").decode(out.bytes);
-    if (typeof out === "object") return JSON.stringify(out);
-    return String(out);
-  }
 
   function moneyCheck(value, field, where) {
     if (typeof value !== "string" || value === "") return;
@@ -89,7 +82,7 @@
   function normalizeAccount(row, i) {
     const where = `accounts[${i}]`;
     checkTextFields(row, ACCOUNT_TEXT, where);
-    if (!TIERS[row.revenue_tier]) fail(`${where} revenue_tier: must be Tier 1, Tier 2, or Tier 3`);
+    if (!TIERS.has(row.revenue_tier)) fail(`${where} revenue_tier: must be Tier 1, Tier 2, or Tier 3`);
     if (row.estimate !== "yes") fail(`${where} estimate: must be "yes"`);
     const rec = { account: row.account, slug: row.slug, plan_slug: row.plan_slug || "", revenue_tier: row.revenue_tier, relationship: row.relationship, estimate: row.estimate, as_of: parseDate(row.as_of, "as_of", where) };
     ACCOUNT_INT.forEach(f => { rec[f] = parseIntField(row[f], f, where, !!OPTIONAL_INT[f]); });
@@ -114,14 +107,18 @@
     return rec;
   }
 
-  function load(raw) {
+  function parse(raw) {
     if (raw == null) fail("revenue feed is missing");
     const accountsIn = raw.accounts, projectsIn = raw.projects;
     if (!Array.isArray(accountsIn) || !accountsIn.length) fail("revenue feed: accounts must be a non-empty list");
     if (!Array.isArray(projectsIn) || !projectsIn.length) fail("revenue feed: projects must be a non-empty list");
     const accounts = accountsIn.map(normalizeAccount);
     const projects = projectsIn.map(normalizeProject);
-    feed = { generated_at: raw.generated_at || null, source: raw.source || null, accounts: accounts, projects: projects };
+    return { generated_at: raw.generated_at || null, source: raw.source || null, accounts: accounts, projects: projects };
+  }
+
+  function load(raw) {
+    feed = parse(raw);
     return feed;
   }
 
@@ -273,7 +270,7 @@
   // Typographic outline chip.  The label is always "Tier 1", "Tier 2", or "Tier 3" (never "T1"),
   // so it cannot be read as the existing snapshot T1 mark.  No dollar figures.
   function tierChipHtml(tier) {
-    if (!TIERS[tier]) return "";
+    if (!TIERS.has(tier)) return "";
     return `<span class="rvchip" title="${esc(tier)}">${esc(tier)}</span>`;
   }
 
@@ -306,17 +303,56 @@
     return `<section class="revstrip" id="rev-strip" aria-labelledby="rev-h"><div class="revhead"><h2 id="rev-h">Revenue potential</h2><div class="revasof">${esc(asof)}</div></div><div class="revbody"><div class="revbands">${bands}</div><div class="revmeta">${noneLine}${notes}</div></div><table class="revtab"><tbody>${body}</tbody></table></section>`;
   }
 
-  function guardExport(kind, out) {
-    const text = asText(out);
+  // Human-readable Graph fields only.  Ids, GUIDs, dates, and type names are not scanned
+  // (a GUID segment can match a currency-code rule and is not user text).
+  const GRAPH_TEXT_KEYS = Object.create(null);
+  GRAPH_TEXT_KEYS.title = 1; GRAPH_TEXT_KEYS.name = 1; GRAPH_TEXT_KEYS.description = 1;
+  GRAPH_TEXT_KEYS.x_about = 1; GRAPH_TEXT_KEYS.x_ownerNames = 1; GRAPH_TEXT_KEYS.x_labels = 1;
+
+  function guardText(kind, text) {
     const name = kind || "export";
-    if (EXPORT_KEYS.test(text)) fail(`${name}: revenue fields must not appear in exports`);
-    if (text.indexOf(ESTIMATE_LABEL) >= 0) fail(`${name}: revenue estimates must not appear in exports`);
-    if (R() && R().hasMoney(text)) fail(`${name}: dollar figures must not appear in exports`);
+    const s = String(text == null ? "" : text);
+    if (EXPORT_KEYS.test(s)) fail(`${name}: revenue fields must not appear in exports`);
+    if (s.indexOf(ESTIMATE_LABEL) >= 0) fail(`${name}: revenue estimates must not appear in exports`);
+    if (R() && R().hasMoney(s)) fail(`${name}: dollar figures must not appear in exports`);
+  }
+
+  function guardWalk(kind, value) {
+    if (Array.isArray(value)) { value.forEach(v => guardWalk(kind, v)); return; }
+    if (!value || typeof value !== "object") return;
+    Object.keys(value).forEach(k => {
+      const v = value[k];
+      if (GRAPH_TEXT_KEYS[k]) {
+        if (typeof v === "string") guardText(kind, v);
+        else if (Array.isArray(v)) v.forEach(item => { if (typeof item === "string") guardText(kind, item); else guardWalk(kind, item); });
+        else guardWalk(kind, v);
+      } else if (v && typeof v === "object") guardWalk(kind, v);
+    });
+  }
+
+  function isBinary(out) {
+    return out instanceof Uint8Array
+      || (typeof ArrayBuffer !== "undefined" && out instanceof ArrayBuffer)
+      || (out && out.bytes instanceof Uint8Array);
+  }
+
+  function isZipParts(out) {
+    return Array.isArray(out) && out.length && out.every(x => Array.isArray(x) && x.length >= 2 && typeof x[1] === "string");
+  }
+
+  function guardExport(kind, out) {
+    const name = kind || "export";
+    if (out == null) return out;
+    if (typeof out === "string") { guardText(name, out); return out; }
+    if (isBinary(out)) fail(`${name}: binary exports must be guarded as text before they are zipped`);
+    if (isZipParts(out)) { out.forEach(pair => guardText(name, pair[1])); return out; }
+    if (typeof out === "object") { guardWalk(name, out); return out; }
+    guardText(name, String(out));
     return out;
   }
 
   g.DASH.revenue = {
-    ESTIMATE_LABEL, NO_PLAN_LABEL, load, loadWindow, current, reset,
+    ESTIMATE_LABEL, NO_PLAN_LABEL, parse, load, loadWindow, current, reset,
     tierForPlanSlug, accountForPlanSlug, noPlanAccounts, tierForAccount, accountForName,
     formatFigure, formatRange, formatCompact, formatCompactRange, asOfLabel, asOfFromFeed,
     tierTotals, plannedAccounts, tierChipHtml, stripHtml, guardExport

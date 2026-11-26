@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.13.000_261126";
+  const REV = "00.13.001_261126";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -66,42 +66,60 @@
     const L = window.DASH_NOTEBOOK_LOG; if (!L || !Array.isArray(L.lines)) { banner("Data/notebook-log.js is not in the expected format; use File → Import notebook log….", true); return; }
     importLog("notebook-log.js", L.lines.join("\n"), true);
   }
-  // Data/revenue-potential.js is made on the box by tools/make_revenue_js.py and is optional.
-  // When the file is absent, the strip, the Accounts column, and the list chips stay hidden.
-  // A later encrypted copy will arrive through activity-data-hub (revenue-potential.js.enc);
-  // this loader is the seam for that file, and it is not wired to the hub yet.
+  // The revenue feed is delivered as revenue-potential.js.enc (purpose "revenue"), the same
+  // AES-256-GCM envelope used for the other Data files.  A plaintext copy dropped into an
+  // encrypted, unlocked folder is validated, encrypted in place, and deleted (like snapshots).
+  // Once the folder is encrypted, the plaintext file is never loaded.  There is no folder-less
+  // encrypted path: a same-origin script is used only when no Data folder is connected (tests).
   function parseRevenueJs(text) {
     const m = String(text).match(/window\.DASH_REVENUE_POTENTIAL\s*=\s*([\s\S]*?);?\s*$/);
     return JSON.parse(m ? m[1] : text);
   }
+  function clearRevenue() {
+    if (DASH.revenue) DASH.revenue.reset();
+    try { delete window.DASH_REVENUE_POTENTIAL; } catch (e) { window.DASH_REVENUE_POTENTIAL = undefined; }
+  }
   async function readDirRevenue() {
-    const name = "revenue-potential.js";
     if (!S.dir) return null;
-    // Encrypted read will use revenue-potential.js.enc and purpose "revenue" once the hub ships it.
+    const name = REV_NAME, enc = name + ENC;
+    if (S.vault.kr) {
+      if (!S.vault.key) return null;
+      try {
+        const r = await readName(enc);
+        S.seen[enc] = r.sig;
+        return parseRevenueJs(await V.decrypt(S.vault.key, S.vault.kr, r.text, "revenue"));
+      } catch (e) {
+        if (e && e.name !== "NotFoundError" && !/not found/i.test(e.message || "")) S.problems.push(enc + ": " + (e.message || e));
+        return null;
+      }
+    }
     try {
-      const h = await S.dir.getFileHandle(name);
-      const r = await readText(h);
-      S.seen[name] = r.sig;
-      return parseRevenueJs(r.text);
+      await S.dir.getFileHandle(name);
+      const msg = name + ": plaintext; the revenue feed is only read encrypted (File → Encryption…)";
+      if (S.problems.indexOf(msg) < 0) S.problems.push(msg);
     } catch (e) {
       if (e && e.name !== "NotFoundError") S.problems.push(name + ": " + (e.message || e));
-      return null;
     }
+    return null;
   }
   async function autoloadRevenue() {
     const RV = DASH.revenue;
     if (!RV) return;
+    if (S.vault && S.vault.kr && !S.vault.key) { clearRevenue(); return; }
     try {
       let raw = null;
       if (S.dir) raw = await readDirRevenue();
       else {
         window.DASH_REVENUE_POTENTIAL = undefined;
-        if (await loadScript(CFG.revenuePath || "Data/revenue-potential.js") && window.DASH_REVENUE_POTENTIAL) raw = window.DASH_REVENUE_POTENTIAL;
+        if (await loadScript(CFG.revenuePath || "Data/revenue-potential.js") && window.DASH_REVENUE_POTENTIAL) {
+          raw = window.DASH_REVENUE_POTENTIAL;
+          window.DASH_REVENUE_POTENTIAL = undefined;
+        }
       }
-      if (!raw) return;
+      if (!raw) { RV.reset(); return; }
       RV.load(raw);
     } catch (e) {
-      RV.reset();
+      clearRevenue();
       S.problems.push("Revenue potential feed was not loaded: " + (e.message || e));
     }
   }
@@ -386,7 +404,8 @@
   const FEED_READ = { calendar: raw => R.readCalendar(raw), trips: raw => R.readTrips(raw), projects: raw => R.readProjects(raw), projstore: raw => R.readStore(raw), accstore: raw => A.readAccStore(raw), contacts: raw => A.readContacts(raw), events: raw => E.readEventsStore(raw), links: raw => E.readLinksStore(raw), timestore: raw => TL.readStore(raw), reports: raw => TM.readStore(raw) };
   const stampOf = raw => raw.generated_at || raw.updated_at;
     // 00.06.000: calendar / travel assistants feeds (encrypted only)
-  const purposeOf = n => n === "time-store.json" ? "timestore" : n === "reports-store.json" ? "reports" : R2.isTimeFile(n) ? "time" : n === CAL_NAME ? "calendar" : n === TRIPS_NAME ? "trips" : n === PROJ_NAME ? "projects" : n === STORE_NAME ? "projstore" : n === ACC_NAME ? "accstore" : n === CONTACTS_NAME ? "contacts" : n === EVENTS_NAME ? "events" : n === LINKS_NAME ? "links" : isSnapName(n) ? "snapshot" : isLogName(n) ? "log" : null;
+  const REV_NAME = "revenue-potential.js";
+  const purposeOf = n => n === "time-store.json" ? "timestore" : n === "reports-store.json" ? "reports" : R2.isTimeFile(n) ? "time" : n === CAL_NAME ? "calendar" : n === TRIPS_NAME ? "trips" : n === PROJ_NAME ? "projects" : n === STORE_NAME ? "projstore" : n === ACC_NAME ? "accstore" : n === CONTACTS_NAME ? "contacts" : n === EVENTS_NAME ? "events" : n === LINKS_NAME ? "links" : n === REV_NAME ? "revenue" : isSnapName(n) ? "snapshot" : isLogName(n) ? "log" : null;
   async function writeText(name, text) {
     const fh = await S.dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();            // Chromium writes to a temporary swap file; close() swaps it in (atomic)
@@ -431,7 +450,7 @@
     if (!S.vault.kr || S.vault.key) return true;
     try { const rem = await DB.get("vaultKey"); if (rem && rem.keyId === S.vault.kr.keyId && rem.key) { S.vault.key = rem.key; S.vault.remembered = true; await activateCache(); return true; } } catch (e) { /* not remembered */ }
     const key = await unlockDialog();
-    if (!key) { DB.setCipher(null); S.vault.locked = true; banner("🔒 The Data folder is encrypted and locked. Nothing is read from or written to it until you unlock (File → Encryption…).", true); return false; }
+    if (!key) { DB.setCipher(null); S.vault.locked = true; clearRevenue(); banner("🔒 The Data folder is encrypted and locked. Nothing is read from or written to it until you unlock (File → Encryption…).", true); return false; }
     S.vault.key = key; S.vault.locked = false; await activateCache(); return true;
   }
   // 00.03.002: after the older build's cache was copied (and, for an encrypted folder, encrypted) and every value reads back the same,
@@ -566,6 +585,13 @@
           if (futureSnap(raw)) { const e = new Error("generated_at is in the future"); e.refused = true; throw e; }   // F1 / D2: listed apart from plaintext originals
           body = JSON.stringify(raw);
           try { const old = JSON.parse(await V.decrypt(S.vault.key, S.vault.kr, (await readName(target)).text, "snapshot")); R.readSnapshot(old); if (!futureSnap(old) && new Date(old.generated_at) >= new Date(raw.generated_at)) body = null; } catch (e) { /* none yet, or the old one is invalid: replace it */ }   // 00.09.001: same generated_at = same snapshot, no rewrite
+        } else if (purpose === "revenue") {   // 00.13.001: validate, keep the newer copy, always delete the plaintext (like snapshots)
+          target = name + ENC;
+          const raw = parseRevenueJs(text);
+          if (!DASH.revenue) throw new Error("revenue module missing");
+          DASH.revenue.parse(raw);
+          body = text;
+          try { const old = parseRevenueJs(await V.decrypt(S.vault.key, S.vault.kr, (await readName(target)).text, "revenue")); if (Date.parse(old.generated_at) > Date.parse(raw.generated_at)) body = null; } catch (e) { /* none yet */ }
         } else if (FEED_READ[purpose]) {   // 00.06.000 (00.07.000: + projects): validate, keep the newer copy
           target = name + ENC; const raw = JSON.parse(text); FEED_READ[purpose](raw); body = JSON.stringify(raw);
           try { const old = JSON.parse(await V.decrypt(S.vault.key, S.vault.kr, (await readName(target)).text, purpose)); if (Date.parse(stampOf(old)) > Date.parse(stampOf(raw))) body = null; } catch (e) { /* none yet */ }
@@ -579,6 +605,12 @@
           try { if (S.dir.removeEntry) { await S.dir.removeEntry(name); gone = true; } } catch (e) { /* reported below */ }
           if (!gone) { S.vault.plainDone[name] = sig; S.vault.snapUndeleted[name] = true; S.fileProblems[name] = `${name}: encrypted, but the plain file couldn't be deleted; delete it by hand`; }
           S.vault.adopted.push({ name, gen, used: body != null, gone });
+          continue;
+        }
+        if (purpose === "revenue") {   // 00.13.001: the feed is encrypted-only at rest; always drop the plaintext after the .enc checks out
+          let gone = false;
+          try { if (S.dir.removeEntry) { await S.dir.removeEntry(name); gone = true; } } catch (e) { /* reported below */ }
+          if (!gone) { S.vault.plainDone[name] = sig; left.push(name); S.fileProblems[name] = `${name}: encrypted, but the plain file couldn't be deleted; delete it by hand`; }
           continue;
         }
         if (prefs.deletePlain && S.dir.removeEntry) await S.dir.removeEntry(name); else { S.vault.plainDone[name] = sig; left.push(name); }
@@ -621,7 +653,7 @@
     (d, done) => d.querySelectorAll("[data-v]").forEach(b => b.onclick = () => done(b.dataset.v)));
     if (act === "rem") { await rememberKey(!S.vault.remembered); toast(S.vault.remembered ? "Remembered on this computer." : "Forgotten: you'll be asked for the passphrase next time."); }
     // Lock: the hub client (and the token it holds) and the name codec leave memory too; unlocking attaches them again.
-    if (act === "lock") { detachHub(); nbDetach(); hubCodec = null; DB.setCipher(null); S.vault.key = null; await rememberKey(false); S.vault.locked = true; banner("🔒 Locked. File → Encryption… to unlock.", true); render(); if (S.view !== "kanban") renderKanban(); }
+    if (act === "lock") { detachHub(); nbDetach(); hubCodec = null; DB.setCipher(null); S.vault.key = null; await rememberKey(false); S.vault.locked = true; clearRevenue(); banner("🔒 Locked. File → Encryption… to unlock.", true); render(); if (S.view !== "kanban") renderKanban(); }
     if (act === "del") await deletePlainNow();
     if (act === "discardHist" && confirm("Discard the backup of your trend history kept by the 00.09.001 cleanup?\n\nYour current history is not changed.  Without the backup, the removed example weeks can't be put back.\n\nOK = discard. Cancel = keep it (it is discarded on its own after 30 days).")) { await DB.set("historyBackup0901", undefined); S.vault.hasHistBackup = false; toast("History backup discarded."); }
     if (act && act.startsWith("ref:")) await deleteRefused(act.slice(4));
@@ -681,6 +713,7 @@
     try {
       if (purpose === "time") { const p = R2.parseTimeFile(plain, inner); if (p.bad || !p.machine) return { ok: false, why: p.bad || "not a time log" }; return { ok: true, stamp: p.updated_at }; }
       if (purpose === "log") { parseLogJs(plain); return { ok: true, stamp: null }; }
+      if (purpose === "revenue") { const raw = parseRevenueJs(plain); if (!DASH.revenue) return { ok: false, why: "revenue module missing" }; DASH.revenue.parse(raw); return { ok: true, stamp: raw.generated_at || null }; }
       if (FEED_READ[purpose]) { const raw = JSON.parse(plain); FEED_READ[purpose](raw); return { ok: true, stamp: stampOf(raw) }; }
       const raw = parseSnapshotText(inner, plain); R.readSnapshot(raw); return { ok: true, stamp: raw.generated_at };   // invalid snapshot (e.g. wrong source) = not ok
     } catch (e) { return { ok: false, why: e.message || String(e) }; }
@@ -838,7 +871,7 @@
     if (!S.dir) { await scriptPoll(); S.lastSync = new Date(); renderSync(); return; }
     if (!window.DASH_TEST_FS && !(await permOK(S.dir))) { S.granted = false; render(); return; }
     S.granted = true; let changed = false; const names = new Set(); let snapOk = false, snapRaw = null, logObj = null, feeds = {}, plain = [], kept = [], keyringSeen = false;
-    if (S.vault.kr && !S.vault.key) { await scanWaiting(); S.lastSync = new Date(); render(); return; }   // encrypted and locked: touch nothing (00.09.001: names and dates only)
+    if (S.vault.kr && !S.vault.key) { await scanWaiting(); clearRevenue(); S.lastSync = new Date(); render(); return; }   // encrypted and locked: touch nothing (00.09.001: names and dates only); clear the in-memory revenue feed
     S.vault.snapWaiting = null;
     // 00.05.002: GitHub sync is attached on any sync once the folder is unlocked, not only at start-up (a folder unlocked later,
     // e.g. after "Not now", a folder reconnect or a recovery-key reset, otherwise never synced with the hub). A saved set-up
@@ -864,10 +897,12 @@
         catch (e) { S.fileProblems[name] = `${name}: unreadable (${e.message || e})`; continue; }
         S.seen[name] = r.sig; delete S.fileProblems[name];
         if (FEED_READ[purpose] && !isEnc) { S.fileProblems[name] = `${name}: plaintext; the calendar, trips and projects feeds are only read encrypted (File → Encryption…)`; continue; }
+        if (purpose === "revenue" && !isEnc) { S.fileProblems[name] = `${name}: plaintext; the revenue feed is only read encrypted (File → Encryption…)`; continue; }
         try {
           if (isEnc) r.text = await V.decrypt(S.vault.key, S.vault.kr, r.text, purpose);
           if (purpose === "time") { const p = R2.parseTimeFile(r.text, inner); if (p.bad) S.fileProblems[name] = p.bad; S.fileEvents[inner] = p.events; (S.fileReports = S.fileReports || {})[inner] = p.reports || []; (S.fileUpdated = S.fileUpdated || {})[inner] = p.updated_at; changed = true; }
           else if (purpose === "log") logObj = parseLogJs(r.text);
+          else if (purpose === "revenue") { /* autoloadRevenue reads revenue-potential.js.enc after this pass */ }
           else if (FEED_READ[purpose]) { const raw = JSON.parse(r.text); FEED_READ[purpose](raw); feeds[purpose] = raw; }
           else {   // 00.04.001: several snapshot files (e.g. a renamed backup): use the newest one that passes validation
             const cand = parseSnapshotText(inner, r.text); let okc = true; try { R.readSnapshot(cand); } catch (e) { okc = false; }
@@ -1653,7 +1688,7 @@
     if (k === "refresh") return samRefresh(true);
     if (k === "token") { await notebookDialog(); if (S.drawerKind === "sam") samRefresh(true); else renderDrawer(); return; }
     if (k === "import") return ACTIONS.importReport ? ACTIONS.importReport() : null;
-    if (t.dataset.sdcopy != null) { const v = S.samView; if (!v || v.k !== "approved") return; const i = t.dataset.sdcopy; return copyPlain(i === "all" ? SD.plainAll(v.rep) : SD.plainAccount(v.rep.accounts[+i])); }
+    if (t.dataset.sdcopy != null) { const v = S.samView; if (!v || v.k !== "approved") return; const i = t.dataset.sdcopy; try { return copyPlain(i === "all" ? SD.plainAll(v.rep) : SD.plainAccount(v.rep.accounts[+i])); } catch (e) { toast(e.message || String(e)); return; } }
     if (t.dataset.ob) return outboxAction(t.dataset.ob, t.dataset.id);
   }
   function drawerChange(e) { const t = e.target; if (t.dataset.obchk) { S.outbox = NI.update(S.outbox, t.dataset.obchk, { checked: t.checked }); saveOutbox(); renderDrawer(); } }
@@ -1993,9 +2028,11 @@
     if (S.vault && S.vault.kr && !confirm(`This saves your projects unencrypted (${word}) to Downloads. Continue?`)) return;
     const planId = S.projPlan || null, base = `dash-projects-${S.today}`;
     let blob, name;
-    if (kind === "xlsx") { blob = new Blob([R.plannerXlsx(S.projStore, planId, S.today).bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }); name = base + ".xlsx"; }
-    else if (kind === "graph") { blob = new Blob([JSON.stringify(R.plannerGraph(S.projStore, planId), null, 1)], { type: "application/json" }); name = base + "-graph.json"; }
-    else { blob = new Blob([R.plannerCSV(S.projStore, planId, S.today)], { type: "text/csv" }); name = base + ".csv"; }
+    try {
+      if (kind === "xlsx") { blob = new Blob([R.plannerXlsx(S.projStore, planId, S.today).bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }); name = base + ".xlsx"; }
+      else if (kind === "graph") { blob = new Blob([JSON.stringify(R.plannerGraph(S.projStore, planId), null, 1)], { type: "application/json" }); name = base + "-graph.json"; }
+      else { blob = new Blob([R.plannerCSV(S.projStore, planId, S.today)], { type: "text/csv" }); name = base + ".csv"; }
+    } catch (e) { toast(e.message || String(e)); return; }
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast(`Exported ${word}: ${name}`);
   }
@@ -2869,8 +2906,14 @@ ${ask}
   function renderManagerExtras() { const q = $("#ql-manager"); if (q) q.innerHTML = S.snap ? quickLaunchHtml("manager") + mgrHtml() : ""; }
   async function mgrExport(kind) {
     const { rep } = mgrRep(); if (!rep) return; const tk = S.mgrTicks.t, nl = nameLine(rep), base = `manager-report-${rep.month}`;
-    if (kind === "copy") { const txt = TM.plain(rep, tk, nl); try { await navigator.clipboard.writeText(txt); toast("Copied.  Paste it into the manager's document."); } catch (e) { const p = $("#tm-pre"); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Copy is blocked here: the preview is selected, press Ctrl+C."); } return; }
-    const blob = kind === "md" ? new Blob([TM.md(rep, tk, nl)], { type: "text/markdown" }) : new Blob([TM.docx(rep, tk, nl)], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+    if (kind === "copy") {
+      let txt;
+      try { txt = TM.plain(rep, tk, nl); } catch (e) { toast(e.message || String(e)); return; }
+      try { await navigator.clipboard.writeText(txt); toast("Copied.  Paste it into the manager's document."); } catch (e) { const p = $("#tm-pre"); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Copy is blocked here: the preview is selected, press Ctrl+C."); } return;
+    }
+    let blob;
+    try { blob = kind === "md" ? new Blob([TM.md(rep, tk, nl)], { type: "text/markdown" }) : new Blob([TM.docx(rep, tk, nl)], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }); }
+    catch (e) { toast(e.message || String(e)); return; }
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = base + (kind === "md" ? ".md" : ".docx"); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast("Plain file in your Downloads.  Restricted - Internal Use Only.  Keep it private.");
   }

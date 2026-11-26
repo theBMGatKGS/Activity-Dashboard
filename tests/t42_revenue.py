@@ -201,15 +201,47 @@ with sync_playwright() as p:
     pg.wait_for_selector(".acclist")
     check(pg.query_selector(".acclhead") is None and pg.query_selector("#view-accounts .rvchip") is None, "resetting the feed hides the Revenue tier column")
 
-    # Exports still clean with the feed loaded
+    # Exports still clean with the feed loaded: actually run the real export functions
     load_feed(pg, RAW)
-    clean = pg.evaluate("""() => {
-      const D = String.fromCharCode(36);
+    rep_md = (SRC / "examples/example-sam-activity-2026-10.md").read_text()
+    sam_md = (SRC / "tests/fixtures/example-sam-accounts-2026-10.md").read_text()
+    clean = pg.evaluate("""({md, samMd}) => {
+      const R = DASH.rules, RV = DASH.revenue, M = DASH.mreport, SD = DASH.samdrawer;
       const hits = [];
-      const exam = window.DASH_EXAMPLE_PROJECTS;
-      return { hasPlanner: !!(DASH.rules && DASH.rules.plannerCSV), hasMoneyHelper: !!(DASH.revenue && DASH.revenue.ESTIMATE_LABEL) };
-    }""")
-    check(clean.get("hasMoneyHelper"), "render helpers remain available for the export guard")
+      const flag = (name, text) => {
+        if (text.includes(RV.ESTIMATE_LABEL) || /capturable_|addressable_|fab_capex_usd|revenue_tier|DASH_REVENUE_POTENTIAL/.test(text) || R.hasMoney(text)) hits.push(name);
+      };
+      try {
+        const store = R.readStore(window.DASH_EXAMPLE_PROJECTS);
+        const csv = R.plannerCSV(store, null, "2026-10-19");
+        flag("planner-csv", csv);
+        const graph = R.plannerGraph(store, null);
+        flag("planner-graph-about", graph.x_about || "");
+        graph.plans.forEach((p, i) => {
+          flag("plan-" + i, p.plannerPlan.title);
+          (p.plannerTasks || []).forEach((tk, j) => flag("task-" + i + "-" + j, tk.title || ""));
+          (p.plannerTaskDetails || []).forEach((d, j) => flag("desc-" + i + "-" + j, d.description || ""));
+        });
+        const xlsx = R.plannerXlsx(store, null, "2026-10-19");
+        if (!xlsx || !xlsx.bytes || !xlsx.bytes.length) hits.push("xlsx-empty");
+        const u = xlsx.bytes;
+        let xml = "";
+        for (let i = 0; i < u.length; i++) xml += String.fromCharCode(u[i]);
+        if (xml.includes(RV.ESTIMATE_LABEL) || /capturable_|DASH_REVENUE_POTENTIAL/.test(xml)) hits.push("xlsx-keys");
+        const rep = M.parse("2026-10.md", md);
+        const ticks = M.defaultTicks(rep);
+        flag("mgr-plain", M.plain(rep, ticks));
+        flag("mgr-md", M.md(rep, ticks));
+        const docx = M.docx(rep, ticks);
+        if (!docx || !docx.length) hits.push("docx-empty");
+        const sam = SD.parse("2026-10.md", samMd);
+        flag("sam-all", SD.plainAll(sam));
+        return { ok: true, hits, csvLen: csv.length, graphPlans: graph.plans.length, xlsxBytes: xlsx.bytes.length, docxBytes: docx.length };
+      } catch (e) {
+        return { ok: false, error: e.message || String(e), hits };
+      }
+    }""", {"md": rep_md, "samMd": sam_md})
+    check(clean.get("ok") and not clean.get("hits"), f"exports run with the feed loaded and stay clean ({clean})")
 
     check(not errors, "no page errors: " + "; ".join(errors[:3]))
     ctx.close(); b.close()

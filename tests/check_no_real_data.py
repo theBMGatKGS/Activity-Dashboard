@@ -3,7 +3,7 @@
 Checks: email addresses whose domain isn't a reserved .example domain; phone numbers; currency amounts;
 domains other than *.example and the two internal-rule domains; people outside the example allowlist in data files.
 Git-ignored files (Data/inbox-snapshot.*, Data/notebook-log.js, exports) are skipped: they never get committed."""
-import pathlib, re, sys, fnmatch, hashlib, os
+import pathlib, re, sys, fnmatch, hashlib, os, subprocess
 
 # Hash-pinned T15 money/phone exemptions: pack-original rasters whose compressed streams match
 # money/phone by chance.  A path is exempt only when sha256(file) equals the pin; a changed byte is
@@ -35,6 +35,36 @@ def denied(text):
         for part in {tok, *tok.split("-")}:
             if hashlib.sha256(part.encode()).hexdigest()[:16] in DENY: hits.add(part)
     return hits
+
+
+# 00.13.001 L3: a force-added Data/ file or a generated revenue feed would slip past the
+# MONEY rule (bare integers, no currency symbol) and past the gitignore skip.
+FEED_JS = re.compile(r"(?:^|/)revenue-potential(?:-[^/]+)?\.js(?:\.enc)?$")
+FEED_ASSIGN = re.compile(r"DASH_REVENUE_POTENTIAL\s*=")
+USD_JSON = re.compile(r'"(?:capturable|addressable|fab_capex|capex)_[a-z0-9_]*usd"\s*:')
+
+def tracked_feed_leaks(ROOT):
+    bad = []
+    try:
+        out = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"], stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        return bad
+    files = [p for p in out.decode("utf-8", "replace").split("\0") if p]
+    for rel in files:
+        if rel == "Data" or rel.startswith("Data/") or rel.startswith("data/"):
+            bad.append(f"{rel}: tracked Data/ path")
+        base = pathlib.Path(rel).name
+        if base == "revenue-potential.js" or base == "revenue-potential.js.enc" or FEED_JS.search(rel):
+            bad.append(f"{rel}: tracked revenue-potential feed file")
+        if rel.startswith("tests/"):
+            continue
+        try:
+            text = (ROOT / rel).read_text(errors="ignore")
+        except OSError:
+            continue
+        if FEED_ASSIGN.search(text) and USD_JSON.search(text) and rel not in ("js/revenue.js", "tools/make_revenue_js.py"):
+            bad.append(f"{rel}: generated revenue feed payload")
+    return bad
 
 def scan(ROOT):
     ROOT = pathlib.Path(ROOT).resolve()
@@ -69,6 +99,6 @@ def scan(ROOT):
 
 if __name__ == "__main__":
     ROOT = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[1]
-    bad = scan(ROOT)
+    bad = scan(ROOT) + tracked_feed_leaks(ROOT)
     for b in bad: print("FAIL", b)
     print("T15 no-real-data:", "PASS" if not bad else f"FAIL ({len(bad)})"); raise SystemExit(1 if bad else 0)

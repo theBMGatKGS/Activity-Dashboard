@@ -14,7 +14,12 @@ Usage: python3 tools/make_revenue_js.py [accounts.csv] [projects.csv] [out.js]
   (via tools/has_money.js).  The header row and numeric *_usd values are not checked.
 - Writes window.DASH_REVENUE_POTENTIAL = {...}; atomically (tmp file + rename).
   The output is git-ignored and must never be committed (it carries dollar estimates).
-- Refuses to write over a source CSV, or to an output that isn't a .js file.
+- Refuses to write over a source CSV, to an output that isn't a .js file, or to a
+  path inside this repo that git does not ignore.
+- The dashboard reads the encrypted twin (revenue-potential.js.enc, purpose revenue)
+  from an unlocked Data folder.  Drop the plaintext .js into that folder on a
+  computer that already has the passphrase; the next sync encrypts it and deletes
+  the plaintext.  Do not put the data passphrase on the box.
 - Fails loudly on any violation (file:line and field in the message).
 """
 import csv, datetime, io, json, os, pathlib, re, subprocess, sys, tempfile
@@ -68,8 +73,14 @@ def read_rows(path, required):
     path = pathlib.Path(path)
     if not path.exists():
         fail(f"no revenue CSV at {path}")
-    with open(path, "r", encoding="utf-8-sig", newline="") as f:
-        text = f.read()
+    raw = path.read_bytes()
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        line = raw.count(b"\n", 0, e.start) + 1
+        fail(f"{path.name}:{line}: not UTF-8 ({e.reason})")
     reader = csv.DictReader(io.StringIO(text))
     if reader.fieldnames is None:
         fail(f"{path.name}: missing header row")
@@ -261,12 +272,35 @@ def convert(acc_src, proj_src, out):
     return payload
 
 
+
+def output_is_allowed(out):
+    """Refuse to write a feed into the git repo unless gitignore covers the path.
+    Paths outside the repo (box-only output) are allowed."""
+    out = pathlib.Path(out).resolve()
+    repo = DASH.resolve()
+    try:
+        out.relative_to(repo)
+    except ValueError:
+        return True
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(repo), "check-ignore", "-q", "--", str(out)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as e:
+        fail(f"refusing to write {out}: cannot run git check-ignore ({e})")
+    return r.returncode == 0
+
+
 def main(argv):
     acc = pathlib.Path(argv[1]) if len(argv) > 1 else DASH / "Data" / "revenue-potential.csv"
     proj = pathlib.Path(argv[2]) if len(argv) > 2 else DASH / "Data" / "revenue-potential-projects.csv"
     out = pathlib.Path(argv[3]) if len(argv) > 3 else DASH / "Data" / "revenue-potential.js"
     if out.suffix != ".js" or out.resolve() in {acc.resolve(), proj.resolve()}:
         fail(f"refusing to write {out}: output must be a .js file different from the source")
+    if not output_is_allowed(out):
+        fail(f"refusing to write {out}: output path is inside the repo and is not gitignored")
     payload = convert(acc, proj, out)
     print(
         f"wrote {out}: {len(payload['accounts'])} account(s), {len(payload['projects'])} project(s)"

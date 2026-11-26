@@ -3,6 +3,7 @@
 "use strict";
 const assert = require("assert");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 require(path.join(__dirname, "../js/rules.js"));
@@ -20,7 +21,7 @@ function t(name, fn) { n++; try { fn(); console.log("PASS", name); } catch (e) {
 const TOOL = path.join(__dirname, "../tools/make_revenue_js.py");
 const ACC = path.join(__dirname, "fixtures/example-revenue-potential.csv");
 const PROJ = path.join(__dirname, "fixtures/example-revenue-potential-projects.csv");
-const outJs = path.join(__dirname, "fixtures/_tmp-revenue-potential.js");
+const outJs = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "dash-rv-")), "revenue-potential.js");
 const conv = spawnSync(process.execPath.replace(/node$/, "python3") === process.execPath ? "python3" : "python3", [TOOL, ACC, PROJ, outJs], { encoding: "utf8" });
 assert.strictEqual(conv.status, 0, "converter must accept the fixture CSVs: " + (conv.stderr || conv.stdout));
 const js = fs.readFileSync(outJs, "utf8");
@@ -110,6 +111,26 @@ function exportHasRevenue(text) {
     || text.includes(RV.ESTIMATE_LABEL) || (R.hasMoney(text));
 }
 
+// Stored (no compression) zip used by Word and xlsx: pull each file's UTF-8 text so we never run hasMoney on CRC bytes.
+function storedZipTexts(bytes) {
+  const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const texts = [];
+  let i = 0;
+  const u16 = o => u[o] | (u[o + 1] << 8);
+  const u32 = o => (u[o] | (u[o + 1] << 8) | (u[o + 2] << 16) | (u[o + 3] << 24)) >>> 0;
+  while (i + 30 <= u.length && u32(i) === 0x04034b50) {
+    const nameLen = u16(i + 26), extra = u16(i + 28), size = u32(i + 22);
+    const start = i + 30 + nameLen + extra;
+    texts.push(new TextDecoder("utf-8").decode(u.subarray(start, start + size)));
+    i = start + size;
+  }
+  return texts;
+}
+
+function zipHasRevenue(bytes) {
+  return storedZipTexts(bytes).some(exportHasRevenue);
+}
+
 t("RV6 Copy for manager, SAM bullets, Word, and Planner CSV stay clean when the feed is loaded", () => {
   RV.reset(); RV.load(raw);
   const repMd = fs.readFileSync(path.join(__dirname, "../examples/example-sam-activity-2026-10.md"), "utf8");
@@ -117,10 +138,10 @@ t("RV6 Copy for manager, SAM bullets, Word, and Planner CSV stay clean when the 
   const ticks = M.defaultTicks(rep);
   const plain = M.plain(rep, ticks);
   const md = M.md(rep, ticks);
-  const docx = Buffer.from(M.docx(rep, ticks)).toString("latin1");
+  const docx = M.docx(rep, ticks);
   assert.ok(!exportHasRevenue(plain), "plain copy");
   assert.ok(!exportHasRevenue(md), "manager md");
-  assert.ok(!exportHasRevenue(docx), "word");
+  assert.ok(!zipHasRevenue(docx), "word");
   const sam = SD.parse("2026-10.md", fs.readFileSync(path.join(__dirname, "fixtures/example-sam-accounts-2026-10.md"), "utf8"));
   const samAll = SD.plainAll(sam);
   const samOne = SD.plainAccount(sam.accounts[0]);
@@ -221,7 +242,7 @@ t("RV13 exports stay revenue-free after the render helpers run", () => {
   const ticks = M.defaultTicks(rep);
   assert.ok(!exportHasRevenue(M.plain(rep, ticks)), "plain copy");
   assert.ok(!exportHasRevenue(M.md(rep, ticks)), "manager md");
-  assert.ok(!exportHasRevenue(Buffer.from(M.docx(rep, ticks)).toString("latin1")), "word");
+  assert.ok(!zipHasRevenue(M.docx(rep, ticks)), "word");
   const sam = SD.parse("2026-10.md", fs.readFileSync(path.join(__dirname, "fixtures/example-sam-accounts-2026-10.md"), "utf8"));
   assert.ok(!exportHasRevenue(SD.plainAll(sam)), "SAM all");
   const PJS = (() => { const w = {}; new Function("window", fs.readFileSync(path.join(__dirname, "../examples/example-projects.js"), "utf8"))(w); return w.DASH_EXAMPLE_PROJECTS; })();
@@ -237,6 +258,75 @@ t("RV14 a basis containing 7 billion USD is refused by load(), matching the conv
   assert.ok(R.hasMoney("7 billion USD"), "hasMoney flags the same phrase");
   assert.ok(!R.hasMoney("fab_capex_usd") && !R.hasMoney("1500000"), "the header name and a numeric *_usd value are not money on their own");
 });
+
+
+t("RV15 prototype revenue_tier values are refused and do not render as chips", () => {
+  for (const bad of ["constructor", "toString", "__proto__"]) {
+    RV.reset();
+    const x = JSON.parse(JSON.stringify(raw));
+    x.accounts[0].revenue_tier = bad;
+    assert.throws(() => RV.load(x), /revenue_tier/);
+    assert.strictEqual(RV.tierChipHtml(bad), "", "no chip for " + bad);
+  }
+  RV.reset();
+});
+
+t("RV16 randomized clean exports never false-refuse, with or without the feed", () => {
+  const PJS = (() => { const w = {}; new Function("window", fs.readFileSync(path.join(__dirname, "../examples/example-projects.js"), "utf8"))(w); return w.DASH_EXAMPLE_PROJECTS; })();
+  const base = R.readStore(PJS);
+  const repMd = fs.readFileSync(path.join(__dirname, "../examples/example-sam-activity-2026-10.md"), "utf8");
+  const baseRep = M.parse("2026-10.md", repMd);
+  function mulberry32(a) { return function() { let t = a += 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const rnd = mulberry32(0x131001);
+  const letters = "abcdefghijkmnopqrstuvwxyz"; // letters only, so titles stay clear of currency-code + digit
+  function token(n) { let s = ""; for (let i = 0; i < n; i++) s += letters[(rnd() * letters.length) | 0]; return s; }
+  let runs = 0;
+  function once(loadFeed) {
+    if (loadFeed) { RV.reset(); RV.load(raw); } else { RV.reset(); }
+    const store = JSON.parse(JSON.stringify(base));
+    store.plans.forEach((p, i) => {
+      const tag = "ex" + token(6);
+      p.id = tag + "-plan";
+      p.name = "Example plan " + tag;
+      p.buckets.forEach((b, j) => { b.id = tag + "-b" + j; b.name = "Bucket " + tag + j; });
+      p.tasks.forEach((t, j) => {
+        t.id = tag + "-t" + j;
+        t.title = "Task " + tag + " " + j;
+        t.notes = "Notes for " + tag;
+        t.assignees = ["Alex R."];
+        t.checklist.forEach((c, k) => { c.id = tag + "-c" + k; c.title = "Check " + tag + k; });
+      });
+    });
+    const csv = R.plannerCSV(store, null, "2026-10-19");
+    assert.ok(!exportHasRevenue(csv), "csv clean");
+    const graph = R.plannerGraph(store, null);
+    assert.ok(graph && graph.plans, "graph returned");
+    const xlsx = R.plannerXlsx(store, null, "2026-10-19");
+    assert.ok(xlsx.bytes && xlsx.bytes.length, "xlsx returned");
+    assert.ok(!zipHasRevenue(xlsx.bytes), "xlsx texts clean");
+    const rep = JSON.parse(JSON.stringify(baseRep));
+    const ticks = M.defaultTicks(rep);
+    const who = "Sam K. " + token(5);
+    if (rep.nameLine) rep.nameLine = who;
+    const plain = M.plain(rep, ticks, who);
+    const md = M.md(rep, ticks, who);
+    const docx = M.docx(rep, ticks, who);
+    assert.ok(!exportHasRevenue(plain) && !exportHasRevenue(md), "manager text clean");
+    assert.ok(!zipHasRevenue(docx), "word texts clean");
+    runs++;
+  }
+  // A Graph checklist key that would have matched the CAD + digit rule if GUIDs were scanned.
+  const poisoned = { plans: [{ plannerTaskDetails: [{ description: "Walk the site", checklist: { "cad4dead-beef-4000-8000-0123456789ab": { title: "Walk the site", isChecked: false } } }] }] };
+  assert.doesNotThrow(() => RV.guardExport("planner-graph", poisoned), "GUID keys are not scanned");
+  assert.throws(() => RV.guardExport("planner-graph", { plans: [{ plannerTaskDetails: [{ description: "costs " + D + "5M" }] }] }), /dollar figures/);
+
+  const N = 250;
+  for (let i = 0; i < N; i++) once(false);
+  for (let i = 0; i < N; i++) once(true);
+  RV.reset();
+  assert.strictEqual(runs, N * 2);
+});
+
 
 console.log(`${n - fail}/${n} revenue tests passed`);
 if (fail) process.exit(1);

@@ -532,14 +532,7 @@ tr.unvrow td,.unvli{outline:1px dashed #5e4512;outline-offset:-1px}
   #view-accounts.printing .accfoot{display:block;margin-top:10px;border-top:1px solid #9e9e9e;padding-top:4px;font-size:8pt;color:#474747}
 }
 @media print{
-  .revstrip{background:#fff!important;border:1px solid #9e9e9e;border-radius:0;color:#1a1a1a}
-  .revhead{border-bottom:1.5px solid #102645}
-  .revhead h2{color:#102645}
-  .revasof,.revlab,.revnone,.revdim .revname,.revdim .revfig,.revgrouplab{color:#474747!important}
-  .revrange,.revfig,.revname{color:#1a1a1a!important}
-  .revband.revsplit{border-left-color:#9e9e9e}
-  .revtab td{border-bottom:1px solid #E2E2E2}
-  .revnotes{color:#102645}
+  /* The Totals strip does not print (#view-dashboard is hidden).  Chip styles below apply on Focus and Accounts. */
   .rvchip{background:#fff!important;color:#102645!important;border:1px solid #102645;border-radius:2px}
   #view-focus.printing .rvchip{background:#fff!important;color:#102645!important;border:1px solid #102645}
 }

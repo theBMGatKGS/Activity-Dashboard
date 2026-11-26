@@ -63,7 +63,8 @@
       ["word/header1.xml", `${H}<w:hdr ${W}>${para(LABEL)}</w:hdr>`],
       ["word/footer1.xml", `${H}<w:ftr ${W}>${para(LABEL)}</w:ftr>`],
       ["word/document.xml", `${H}<w:document ${W}><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`]];
-    return guardExport("copy-for-manager-word", R().zipStore(files));
+    guardExport("copy-for-manager-word", files);
+    return R().zipStore(files);
   }
   function emptyStore() { return { schema_version: 1, updated_at: null, months: {} }; }
   function readStore(raw) { if (!raw || raw.schema_version !== 1 || !raw.months || typeof raw.months !== "object") throw new Error("reports store: schema_version must be 1"); const out = emptyStore(); out.updated_at = raw.updated_at || null;

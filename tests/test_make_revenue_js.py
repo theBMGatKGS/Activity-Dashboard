@@ -169,6 +169,31 @@ check(lr.returncode == 0 and "dollar figures are not allowed in text fields" in 
 check(r.returncode == 0 and "fab_capex_usd" in ACC.read_text() and any("8000000000" in row for row in arows),
       "fixture convert keeps *_usd headers and numeric *_usd values")
 
+
+# L5: non-UTF-8 input is a file:line error, not a traceback
+bad_enc = tmp / "latin1.csv"
+# Two UTF-8 header/data lines, then a latin-1 byte on line 3.
+bad_enc.write_bytes(ACC.read_bytes().splitlines(True)[0] + ACC.read_bytes().splitlines(True)[1] + "Northwind,ok,".encode("utf-8") + bytes([0xff, 0xfe]) + b"\n")
+r_enc = run(bad_enc, proj, tmp / "Data" / "bad.js")
+check(r_enc.returncode != 0 and "Traceback" not in (r_enc.stderr or "") + (r_enc.stdout or "")
+      and "latin1.csv:3: not UTF-8" in (r_enc.stderr or "") + (r_enc.stdout or ""),
+      "non-UTF-8 CSV is reported as file:line, not a traceback")
+
+# L2: refuse a tracked repo path; allow an output outside the repo
+app_js = ROOT / "js" / "app.js"
+app_before = hashlib.sha256(app_js.read_bytes()).hexdigest()
+r_tr = run(acc, proj, app_js)
+app_after = hashlib.sha256(app_js.read_bytes()).hexdigest()
+check(r_tr.returncode != 0 and "not gitignored" in (r_tr.stderr or "") + (r_tr.stdout or "") and app_before == app_after,
+      "refuses to write over a tracked repo file and leaves it unchanged")
+
+outside = pathlib.Path(tempfile.mkdtemp()) / "revenue-potential.js"
+r_out = run(acc, proj, outside)
+check(r_out.returncode == 0 and outside.exists() and "DASH_REVENUE_POTENTIAL" in outside.read_text(),
+      "allows a .js output outside the repo")
+outside.unlink()
+outside.parent.rmdir()
+
 shutil.rmtree(tmp)
 print("test_make_revenue_js", "PASS" if ok else "FAIL")
 raise SystemExit(0 if ok else 1)

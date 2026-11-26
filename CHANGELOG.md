@@ -1,5 +1,12 @@
 # Changelog — Activity Dashboard
 
+## 00.13.001_261126 (Nov 26 2026)
+- QA follow-up for 00.13.000.  The revenue feed is delivered as `revenue-potential.js.enc` (purpose `revenue`) through the same Data-folder and hub path as the other encrypted files.  A plaintext `revenue-potential.js` dropped into an encrypted, unlocked folder is validated, encrypted in place, and deleted (like snapshots).  Once the folder is encrypted, the plaintext file is never loaded.  Lock calls `DASH.revenue.reset()` and redraws, so the strip and chips leave the screen.
+- `guardExport` checks Word and xlsx XML before zipping, and only human text fields in Graph JSON (titles, names, descriptions, labels).  Zip bytes and Graph GUIDs are not scanned, so clean exports are not refused.  `exportProjects`, Copy for manager / Word, and SAM Copy catch a refusal and show a toast.
+- Prototype-key `revenue_tier` values (`constructor`, `toString`, `__proto__`) are refused.  The converter refuses an output path inside the repo that is not gitignored, and reports non-UTF-8 CSVs as `file:line`.  T15 fails if a `Data/` path or a `revenue-potential.js` feed is tracked.  T42 actually runs the exports.  Dead Totals-strip print CSS is removed; chip print styles stay.  The redundant `.gitignore` line is dropped, and `revenue-potential.js` is ignored at any path.
+- Tests: RV15–RV16, converter L2/L5, T43 encrypted delivery, t12 revision `00.13.001_261126`.  Service worker cache `dash-shell-00.13.001_261126`.
+
+
 ## 00.13.000_261126 (Nov 26 2026)
 - **Revenue potential.**  When a local `Data/revenue-potential.js` feed is present, Totals shows a full-width estimate strip with three typographic tier ranges (low to high capturable), the as-of date, and a list of accounts that have no plan yet.  Every figure is labelled "Estimate (public data)."  Without the feed, the strip, the Accounts column, and the list chips stay off.
 - Accounts gains a Revenue tier column with outlined Tier 1, Tier 2, and Tier 3 chips, joined on `plan_slug`.  The same chips appear on Going Cold and overdue lists (Totals and Daily Focus).  Chips never show amounts, and the label is spelled "Tier 1" so it does not collide with the existing T1 mark.
