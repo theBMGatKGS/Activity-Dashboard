@@ -1,5 +1,10 @@
 # Release notes — Activity Dashboard
 
+## 00.13.002_261126 (Nov 26 2026)
+- The revenue feed is loaded only from the decrypted `revenue-potential.js.enc` after unlock.  A plaintext file beside the app is never read, even with no Data folder or when folder permission has lapsed.
+- If you copy a plaintext `.js` into a cloud-synced Data folder so the dashboard can encrypt it, that copy can appear in OneDrive history or the recycle bin before Sync encrypts and deletes it.
+
+
 ## 00.13.001_261126 (Nov 26 2026)
 - The revenue feed is now an encrypted Data file (`revenue-potential.js.enc`).  Drop the generated `.js` into an unlocked Data folder and Sync: the dashboard encrypts it and deletes the plaintext.  Lock hides the strip and chips until you unlock.
 - Clean Word, Excel, and Graph JSON exports are no longer refused.  If an export is blocked, a message appears on screen.

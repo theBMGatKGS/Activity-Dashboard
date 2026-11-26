@@ -1,5 +1,12 @@
 # Changelog — Activity Dashboard
 
+## 00.13.002_261126 (Nov 26 2026)
+- The revenue feed is loaded only from a decrypted `revenue-potential.js.enc` after unlock.  The same-origin script fallback (`config.js` `revenuePath`, and `Data/revenue-potential.js` when no folder is connected or when a stored folder's permission has lapsed) is removed.  Tests inject a fixture in memory (`DASH.revenue.load`) or use the encrypted folder.  T44 proves a plaintext file beside the app is never loaded over `file://`, over http, or with a lapsed permission.
+- Docs caution that a plaintext `.js` dropped into a cloud-synced Data folder can appear in OneDrive history or the recycle bin before the app encrypts and deletes it.  The hand-off flow is unchanged pending a decision on the box-to-computer leg.
+- Note: `guardExport` walks only allowlisted Graph text fields (`title`, `name`, `description`, `x_about`, `x_ownerNames`, `x_labels`).  App-generated id fields such as `x_localId` are skipped by design.  The app generates those ids, and the store already refuses money in names.
+- Tests: T44.  Service worker cache `dash-shell-00.13.002_261126`.
+
+
 ## 00.13.001_261126 (Nov 26 2026)
 - QA follow-up for 00.13.000.  The revenue feed is delivered as `revenue-potential.js.enc` (purpose `revenue`) through the same Data-folder and hub path as the other encrypted files.  A plaintext `revenue-potential.js` dropped into an encrypted, unlocked folder is validated, encrypted in place, and deleted (like snapshots).  Once the folder is encrypted, the plaintext file is never loaded.  Lock calls `DASH.revenue.reset()` and redraws, so the strip and chips leave the screen.
 - `guardExport` checks Word and xlsx XML before zipping, and only human text fields in Graph JSON (titles, names, descriptions, labels).  Zip bytes and Graph GUIDs are not scanned, so clean exports are not refused.  `exportProjects`, Copy for manager / Word, and SAM Copy catch a refusal and show a toast.

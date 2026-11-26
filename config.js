@@ -7,7 +7,6 @@ window.DASH_CONFIG = {
   tier1Accounts: [],   // optional: account names treated as top tier (T1) when importing a CSV snapshot
   snapshotPath: "Data/inbox-snapshot.js",
   notebookLogPath: "Data/notebook-log.js", // made by tools/make_log_js.py on the box; optional
-  revenuePath: "Data/revenue-potential.js", // same-origin fallback with no Data folder (tests).  A connected folder reads only revenue-potential.js.enc
   examplePath: "examples/example-snapshot.js",
   staleHours: 24,
   holdHours: 24,   // 00.02: time stamps more than this many hours in the future are held (not applied) and flagged

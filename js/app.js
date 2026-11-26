@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.13.001_261126";
+  const REV = "00.13.002_261126";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -70,7 +70,7 @@
   // AES-256-GCM envelope used for the other Data files.  A plaintext copy dropped into an
   // encrypted, unlocked folder is validated, encrypted in place, and deleted (like snapshots).
   // Once the folder is encrypted, the plaintext file is never loaded.  There is no folder-less
-  // encrypted path: a same-origin script is used only when no Data folder is connected (tests).
+  // path and no same-origin script fallback: a plaintext file beside the app is never read.
   function parseRevenueJs(text) {
     const m = String(text).match(/window\.DASH_REVENUE_POTENTIAL\s*=\s*([\s\S]*?);?\s*$/);
     return JSON.parse(m ? m[1] : text);
@@ -107,15 +107,10 @@
     if (!RV) return;
     if (S.vault && S.vault.kr && !S.vault.key) { clearRevenue(); return; }
     try {
-      let raw = null;
-      if (S.dir) raw = await readDirRevenue();
-      else {
-        window.DASH_REVENUE_POTENTIAL = undefined;
-        if (await loadScript(CFG.revenuePath || "Data/revenue-potential.js") && window.DASH_REVENUE_POTENTIAL) {
-          raw = window.DASH_REVENUE_POTENTIAL;
-          window.DASH_REVENUE_POTENTIAL = undefined;
-        }
-      }
+      // 00.13.002: the feed comes only from a decrypted revenue-potential.js.enc after unlock.
+      // No same-origin script fallback (a plaintext file beside the app, or in Data/ when a
+      // stored folder's permission has lapsed, must not load).  Tests inject via DASH.revenue.load.
+      const raw = S.dir ? await readDirRevenue() : null;
       if (!raw) { RV.reset(); return; }
       RV.load(raw);
     } catch (e) {
@@ -366,7 +361,7 @@
   }
   async function permOK(h) { try { return (await h.queryPermission({ mode: "readwrite" })) === "granted"; } catch (e) { return false; } }
   async function connectStored() {
-    if (window.DASH_TEST_FS) { S.dirStored = window.DASH_TEST_FS; if (!window.DASH_TEST_FS.denied) { S.dir = S.dirStored; S.granted = true; } return; }   // test harness only (denied: a folder whose permission lapsed)
+    if (window.DASH_TEST_FS) { S.dirStored = window.DASH_TEST_FS; if (!window.DASH_TEST_FS.denied) { S.dir = S.dirStored; S.granted = true; } return; }   // test harness only (denied: permission lapsed; S.dir stays null and autoloadRevenue must not fall back to a same-origin script)
     let h = null; try { h = await DB.get("dataDir"); } catch (e) { h = null; }
     if (!h || !h.queryPermission) return;
     S.dirStored = h; if (await permOK(h)) { S.dir = h; S.granted = true; }
