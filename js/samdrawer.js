@@ -28,7 +28,8 @@
     if (!acc.length) throw new Error(`${name}: no bullets under any account heading`);
     return { month, status: (status === "final" || status === "approved") && !draftHead ? "approved" : "draft", accounts: acc, dropped, file: name };
   }
-  const plainAccount = a => [a.name].concat(a.bullets.map(b => "- " + b)).join("\n");
-  const plainAll = r => r.accounts.map(plainAccount).join("\n\n");
+  const guardExport = (kind, out) => { if (g.DASH.revenue && g.DASH.revenue.guardExport) g.DASH.revenue.guardExport(kind, out); return out; };
+  const plainAccount = a => guardExport("sam-bullets", [a.name].concat(a.bullets.map(b => "- " + b)).join("\n"));
+  const plainAll = r => guardExport("sam-bullets", r.accounts.map(plainAccount).join("\n\n"));
   g.DASH = g.DASH || {}; g.DASH.samdrawer = { parse, plainAccount, plainAll };
 })(typeof window !== "undefined" ? window : globalThis);

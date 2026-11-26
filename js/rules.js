@@ -663,9 +663,11 @@
     return [...set.values()].sort((a, b) => a.localeCompare(b));
   }
   const PROJ_CSV_COLS = ["plan", "bucket", "task_id", "title", "owner", "owner_source", "status", "percent", "priority", "start", "due", "due_word", "checklist", "labels", "account"];
+  // Revenue figures stay out of every export.  The check runs when js/revenue.js is loaded.
+  const guardExport = (kind, out) => { if (g.DASH && g.DASH.revenue && g.DASH.revenue.guardExport) g.DASH.revenue.guardExport(kind, out); return out; };
   function projectsCSV(rows) {
-    return PROJ_CSV_COLS.join(",") + "\r\n" + rows.map(r => [r.plan, r.bucket, r.id, r.title, r.owner, r.ownerLocal ? "dashboard" : "planner", PROJ_STATUS_WORD[r.status], r.percent, r.priority, r.start || "", r.due || "", r.dueWord,
-      r.checklist ? `${r.checklist.done}/${r.checklist.total}` : "", r.labels.join("; "), r.account || ""].map(csvCell).join(",")).join("\r\n") + "\r\n";
+    return guardExport("projects-csv", PROJ_CSV_COLS.join(",") + "\r\n" + rows.map(r => [r.plan, r.bucket, r.id, r.title, r.owner, r.ownerLocal ? "dashboard" : "planner", PROJ_STATUS_WORD[r.status], r.percent, r.priority, r.start || "", r.due || "", r.dueWord,
+      r.checklist ? `${r.checklist.done}/${r.checklist.total}` : "", r.labels.join("; "), r.account || ""].map(csvCell).join(",")).join("\r\n") + "\r\n");
   }
 
 
@@ -871,7 +873,7 @@
   function plannerCSV(store, planId, today) {
     const rows = plannerRows(store, planId, today), multi = !planId && store.plans.length > 1;
     const head = (multi ? ["Plan Name"] : []).concat(PLANNER_COLS);
-    return "\ufeff" + head.map(csvCell).join(",") + "\r\n" + rows.map(r => (multi ? [r.plan] : []).concat(r.cells).map(csvCell).join(",")).join("\r\n") + "\r\n";
+    return guardExport("planner-csv", "\ufeff" + head.map(csvCell).join(",") + "\r\n" + rows.map(r => (multi ? [r.plan] : []).concat(r.cells).map(csvCell).join(",")).join("\r\n") + "\r\n");
   }
   // Graph-shaped JSON: plannerPlan / plannerBucket / plannerTask / plannerTaskDetails. Ids are local; Graph assigns its own on create.
   // Graph-ready JSON (G1). Writable fields only, in Graph's names; anything Graph sets itself or needs mapping is under x_ (hints).
@@ -882,7 +884,7 @@
     const hex = h(1) + h(2) + h(3) + h(4); return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${"89ab"[parseInt(hex[16], 16) & 3]}${hex.slice(17, 20)}-${hex.slice(20, 32)}`; }
   function graphDate(d) { return d ? new Date(ctIso(d, "00:00")).toISOString().replace(".000Z", "Z") : null; }
   function plannerGraph(store, planId) {
-    return { "x_about": "Local export shaped for Microsoft Graph Planner. Create the plan, then buckets (set planId), then tasks (set planId, bucketId, assignments from x_ownerNames), then PATCH each task's details. x_ fields are hints, not Graph properties. Nothing here was sent anywhere.", schema_version: 2,
+    return guardExport("planner-graph", { "x_about": "Local export shaped for Microsoft Graph Planner. Create the plan, then buckets (set planId), then tasks (set planId, bucketId, assignments from x_ownerNames), then PATCH each task's details. x_ fields are hints, not Graph properties. Nothing here was sent anywhere.", schema_version: 2,
       plans: store.plans.filter(p => !planId || p.id === planId).map(p => ({
         plannerPlan: { "@odata.type": "#microsoft.graph.plannerPlan", title: p.name, x_localId: p.id },
         plannerBuckets: p.buckets.map(b => ({ "@odata.type": "#microsoft.graph.plannerBucket", name: b.name, x_localId: b.id, x_planRef: p.id })),
@@ -892,7 +894,7 @@
           x_localId: t.id, x_planRef: p.id, x_bucketRef: t.bucketId, x_ownerNames: t.assignees, x_labels: t.labels, x_completedOn: t.completedOn,
           x_checklistItemCount: t.checklist.length, x_activeChecklistItemCount: t.checklist.filter(c => !c.done).length })),
         plannerTaskDetails: p.tasks.map(t => ({ "@odata.type": "#microsoft.graph.plannerTaskDetails", x_taskRef: t.id, description: t.notes || "", previewType: t.checklist.length ? "checklist" : "automatic",
-          checklist: Object.fromEntries(t.checklist.map(c => [guidFrom(p.id + "/" + t.id + "/" + c.id), { "@odata.type": "#microsoft.graph.plannerChecklistItem", title: c.title, isChecked: c.done }])) })) })) };
+          checklist: Object.fromEntries(t.checklist.map(c => [guidFrom(p.id + "/" + t.id + "/" + c.id), { "@odata.type": "#microsoft.graph.plannerChecklistItem", title: c.title, isChecked: c.done }])) })) })) });
   }
   // Minimal xlsx (Office Open XML, stored zip, inline strings): one sheet per plan with Planner's export columns.
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -921,7 +923,7 @@
       ["xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${xesc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`],
       ["xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${plans.map((p, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}</Relationships>`]]
       .concat(plans.map((p, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheet([PLANNER_COLS].concat(plannerRows(store, p.id, today).map(r => r.cells)))]));
-    return { bytes: zipStore(files), sheets: names };
+    return guardExport("planner-xlsx", { bytes: zipStore(files), sheets: names });
   }
 
   g.DASH = g.DASH || {};

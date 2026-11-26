@@ -10,6 +10,7 @@
   const LABEL = "Restricted - Internal Use Only";
   const MARKED = /\[unverified\]|\(proposed\)|\bHOLD\b/;
   const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+  const guardExport = (kind, out) => { if (g.DASH.revenue && g.DASH.revenue.guardExport) g.DASH.revenue.guardExport(kind, out); return out; };
   const norm = s => s.toLowerCase().replace(/&amp;/g, "&").replace(/\band\b/g, "&").replace(/[^a-z&]+/g, " ").trim();
   // file: [name, text].  Returns {month, nameLine, sections:[{heading, items:[{text, alt, marked}]}], dropped:{money, email}} or throws with file:line rule.
   function parse(name, text) {
@@ -40,12 +41,12 @@
   function plain(rep, ticks, nameLine) {
     const out = []; const nl = nameLine || rep.nameLine; if (nl) out.push(nl);
     picked(rep, ticks).forEach(s => { out.push(s.heading); s.items.forEach(t => out.push("• " + t)); if (!s.items.length) out.push("• (none this month)"); });
-    return out.join("\n") + "\n";
+    return guardExport("copy-for-manager", out.join("\n") + "\n");
   }
   function md(rep, ticks, nameLine) {
     const out = [`**${LABEL}**`, ""]; const nl = nameLine || rep.nameLine; if (nl) out.push(nl, "");
     picked(rep, ticks).forEach(s => { out.push("## " + s.heading, ""); s.items.forEach(t => out.push("- " + t)); out.push(""); });
-    return out.join("\n");
+    return guardExport("copy-for-manager-md", out.join("\n"));
   }
   const x = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
   const run = (t, b) => `<w:r>${b ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
@@ -62,7 +63,7 @@
       ["word/header1.xml", `${H}<w:hdr ${W}>${para(LABEL)}</w:hdr>`],
       ["word/footer1.xml", `${H}<w:ftr ${W}>${para(LABEL)}</w:ftr>`],
       ["word/document.xml", `${H}<w:document ${W}><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`]];
-    return R().zipStore(files);
+    return guardExport("copy-for-manager-word", R().zipStore(files));
   }
   function emptyStore() { return { schema_version: 1, updated_at: null, months: {} }; }
   function readStore(raw) { if (!raw || raw.schema_version !== 1 || !raw.months || typeof raw.months !== "object") throw new Error("reports store: schema_version must be 1"); const out = emptyStore(); out.updated_at = raw.updated_at || null;

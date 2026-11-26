@@ -1,0 +1,5 @@
+account,project,location,mw,capex_usd,basis,status_timing,addressable_low_usd,addressable_high_usd,source
+Northwind DC,Example Campus North,Example City ST,100,,Stated 100 MW,Under construction,4000000,12000000,https://example.com/news/northwind-campus
+Northwind DC,Example Campus East,Example Town ST,50,,Third-party estimate,Site work under way,2000000,6000000,"https://example.com/news/northwind-east (Example News, Nov 1, 2026)"
+Contoso Fab,Example Fab 1,Example City ST,,8000000000,Half of announced program,Vertical construction,4000000,12000000,https://example.com/news/contoso-fab
+Adventure Works,Example Park,Example County ST,80,,Tracker figure,Broke ground,3200000,9600000,https://example.com/news/adventure-works-park

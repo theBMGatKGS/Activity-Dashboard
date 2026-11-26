@@ -1,0 +1,4 @@
+account,slug,plan_slug,revenue_tier,relationship,projects,mw,fab_capex_usd,addressable_low_usd,addressable_high_usd,share_low,share_high,capturable_low_usd,capturable_high_usd,capturable_mid_usd,estimate,as_of
+Northwind DC,northwind-dc,northwind-dc,Tier 1,Key account example,2,150,0,6000000,18000000,0.25,0.4,1500000,7200000,4350000,yes,2026-11-01
+Contoso Fab,contoso-fab,contoso-fab,Tier 2,Current account active pursuit,1,0,8000000000,4000000,12000000,0.1,0.25,400000,3000000,1700000,yes,2026-11-01
+Adventure Works,adventure-works,,Tier 3,No relationship yet,1,80,0,3200000,9600000,0.03,0.1,96000,960000,528000,yes,2026-11-01

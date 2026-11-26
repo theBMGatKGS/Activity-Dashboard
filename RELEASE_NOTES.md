@@ -1,5 +1,12 @@
 # Release notes — Activity Dashboard
 
+## 00.13.000_261126 (Nov 26 2026)
+- **Revenue potential.**  When a local revenue feed is in the Data folder, Totals shows a full-width estimate strip with three tier ranges, the as-of date, and accounts that have no plan yet.  Every figure is labelled "Estimate (public data)."
+- Accounts shows a Revenue tier column with outlined Tier 1, Tier 2, and Tier 3 chips.  The same chips appear on Going Cold and overdue lists.  Chips show the tier only, never an amount.
+- Without the feed, the strip, the column, and the chips stay off, and the rest of the dashboard is unchanged.
+- Copy for manager, SAM bullets, Word, and Planner exports stay free of the feed.
+
+
 ## 00.12.000_261115 (Nov 15 2026)
 - **Kanban board.**  A new Kanban tab sits after Projects, and File → Open Kanban board… opens a wider standalone board (`kanban.html`) for a second screen.  Both are a second view of the same encrypted Projects store.  One card is one plan; each task is a to-do on that card.  The Projects tab stays, and an edit in either view shows in the other.
 - Standalone layout: three wide columns (Now, Next, and Waiting on others) plus slim Backlog and Done rails you can expand.  Cards use large Distance-scale type, the Hardline dark look, and full open checklists.

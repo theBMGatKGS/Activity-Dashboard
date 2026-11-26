@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.12.000_261115";
+  const REV = "00.13.000_261126";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -56,7 +56,7 @@
     if (!raw && await loadScript(CFG.examplePath || "examples/example-snapshot.js") && window.DASH_EXAMPLE_SNAPSHOT) { raw = window.DASH_EXAMPLE_SNAPSHOT; from = "example snapshot"; }
     if (!raw) { await migrateV01(null); banner("No snapshot found. Put inbox-snapshot.js in the data folder, or use File → Open snapshot….", true); render(); return; }
     await migrateV01(raw && !raw.example ? raw : null);
-    if (await useSnapshot(raw, from)) await autoloadLog();
+    if (await useSnapshot(raw, from)) { await autoloadLog(); await autoloadRevenue(); }
     watchTz(); startPolling();
   }
   // Data/notebook-log.js is made on the box by tools/make_log_js.py (only "- [log]" lines). Missing file = nothing to do; File → Import stays the fallback.
@@ -65,6 +65,45 @@
     if (S.vault.kr || !(await loadScript(CFG.notebookLogPath || "Data/notebook-log.js")) || !window.DASH_NOTEBOOK_LOG) return;
     const L = window.DASH_NOTEBOOK_LOG; if (!L || !Array.isArray(L.lines)) { banner("Data/notebook-log.js is not in the expected format; use File → Import notebook log….", true); return; }
     importLog("notebook-log.js", L.lines.join("\n"), true);
+  }
+  // Data/revenue-potential.js is made on the box by tools/make_revenue_js.py and is optional.
+  // When the file is absent, the strip, the Accounts column, and the list chips stay hidden.
+  // A later encrypted copy will arrive through activity-data-hub (revenue-potential.js.enc);
+  // this loader is the seam for that file, and it is not wired to the hub yet.
+  function parseRevenueJs(text) {
+    const m = String(text).match(/window\.DASH_REVENUE_POTENTIAL\s*=\s*([\s\S]*?);?\s*$/);
+    return JSON.parse(m ? m[1] : text);
+  }
+  async function readDirRevenue() {
+    const name = "revenue-potential.js";
+    if (!S.dir) return null;
+    // Encrypted read will use revenue-potential.js.enc and purpose "revenue" once the hub ships it.
+    try {
+      const h = await S.dir.getFileHandle(name);
+      const r = await readText(h);
+      S.seen[name] = r.sig;
+      return parseRevenueJs(r.text);
+    } catch (e) {
+      if (e && e.name !== "NotFoundError") S.problems.push(name + ": " + (e.message || e));
+      return null;
+    }
+  }
+  async function autoloadRevenue() {
+    const RV = DASH.revenue;
+    if (!RV) return;
+    try {
+      let raw = null;
+      if (S.dir) raw = await readDirRevenue();
+      else {
+        window.DASH_REVENUE_POTENTIAL = undefined;
+        if (await loadScript(CFG.revenuePath || "Data/revenue-potential.js") && window.DASH_REVENUE_POTENTIAL) raw = window.DASH_REVENUE_POTENTIAL;
+      }
+      if (!raw) return;
+      RV.load(raw);
+    } catch (e) {
+      RV.reset();
+      S.problems.push("Revenue potential feed was not loaded: " + (e.message || e));
+    }
   }
   async function useSnapshot(raw, from) {
     S.snapDone = null;   // QA Low (1): cleared as each load starts, so a waiter never sees the previous load's stamp
@@ -865,6 +904,7 @@
     if (snapRaw && S.snap && (S.snap.example || snapRaw.generated_at !== S.snap.raw_generated_at)) await useSnapshot(snapRaw, "Inbox Exporter snapshot");
     if (logObj) importLog("notebook-log.js", logObj.lines.join("\n"), true);
     useFeeds(feeds);
+    await autoloadRevenue();
     S.lastSync = new Date(); render(); renderSync();
     if (manual === true && S.problems.length) toast("Synced with ⚠ " + S.problems.length + " problem(s). Hover the sync chip for details.");
   }
@@ -876,6 +916,7 @@
     else if (!window.DASH_SNAPSHOT) window.DASH_SNAPSHOT = before;
     window.DASH_NOTEBOOK_LOG = undefined;
     if (await loadScript(CFG.notebookLogPath || "Data/notebook-log.js") && window.DASH_NOTEBOOK_LOG && Array.isArray(window.DASH_NOTEBOOK_LOG.lines)) importLog("notebook-log.js", window.DASH_NOTEBOOK_LOG.lines.join("\n"), true);
+    await autoloadRevenue();
   }
   // 00.05.001: follow the computer's time zone (travel). If the zone or the local day changed: re-read the snapshot's
   // day fields, recompute Due Today / Overdue / snooze returns / as-of and meetings, no reload. Returns true on a change.
@@ -988,6 +1029,8 @@
   function renderDashboard() {
     const items = S.snap.items, c = ctx(), t = R.totals(items, c);
     $("#tiles-status").innerHTML = ["overdue", "dueToday", "thisWeek", "iOwe", "owedToMe", "goingCold"].map(k => tile(k, t[k], true)).join("");
+    const rs = $("#revenue-strip");
+    if (rs) rs.innerHTML = (DASH.revenue && DASH.revenue.stripHtml) ? DASH.revenue.stripHtml({ notesUrl: CFG.revenueNotesUrl }) : "";
     $("#tiles-lists").innerHTML = ["followUps", "waitingOn", "accountTouches", "travel"].map(k => tile(k, t[k], false)).join("");
     const ser = series(); $("#trend-since").textContent = ser.length ? `Trend since ${R.dayLabel(ser[0].week)} · ${ser.length} week${ser.length > 1 ? "s" : ""}` : "";
     $("#trends").classList.toggle("hidden", !S.trends);
@@ -1028,7 +1071,13 @@
   }
   function fmtMin(m) { return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? " " + (m % 60) + "m" : ""}` : m + "m"; }
   function pill(w) { return `<span class="chip p-${w.replace(" ", "-")}">${w}</span>`; }
-  function acctTag(name) { if (!name) return ""; const a = S.snap.accounts.find(x => x.name === name); return `<span class="chip">${esc(name)}${a && a.tier === "T1" ? '<span class="t1" title="Top tier (T1)">T1</span>' : ""}</span>${starBtn(name)}`; }
+  function revChip(name, slug) {
+    const RV = DASH.revenue;
+    if (!RV || !RV.current()) return "";
+    const tier = slug ? (RV.tierForPlanSlug(slug) || RV.tierForAccount(name)) : RV.tierForAccount(name);
+    return tier ? " " + RV.tierChipHtml(tier) : "";
+  }
+  function acctTag(name) { if (!name) return ""; const a = S.snap.accounts.find(x => x.name === name); return `<span class="chip">${esc(name)}${a && a.tier === "T1" ? '<span class="t1" title="Top tier (T1)">T1</span>' : ""}${revChip(name)}</span>${starBtn(name)}`; }
   // 00.05 key-account star (owner's pick of key accounts), synced as a flag event. Toggle with click, Space or Enter.
   const isStarred = name => !!(S.flags["star:" + name] && S.flags["star:" + name].on);
   function starBtn(name) { if (!name) return ""; const on = isStarred(name);
@@ -2062,7 +2111,7 @@
     const gone = plan ? plan.tasks.filter(tk => tk.labels.some(lb => lb.startsWith("loop:")) && !tk.labels.some(lb => live.has(lb)) && !refd.has(tk.id)) : [];
     const goneHtml = gone.length ? `<p class="faint">Tasks whose loop is no longer in the file (kept in Projects): ${gone.map(tk => `<span class="mono">${esc(tk.title)}</span> (${esc(R.PROJ_STATUS_WORD[tk.status])})`).join(", ")}</p>` : "";
     return `<article class="accpage">
-      <header class="acchead"><div><h2>${esc(a.account)} ${tierChip(a.tier)} <span class="badge">${esc(a.status)}</span></h2><div class="faint">${esc(a.segment)} · ${esc(a.region)} · updated ${dd(a.last_updated)} · ${esc(a.confidential)}${a.unverified_found ? ` · <span class="unv">${a.unverified_found} unverified</span>` : ""}</div></div><div class="acctop">${top}</div></header>
+      <header class="acchead"><div><h2>${esc(a.account)} ${tierChip(a.tier)}${revChip(a.account, a.slug)} <span class="badge">${esc(a.status)}</span></h2><div class="faint">${esc(a.segment)} · ${esc(a.region)} · updated ${dd(a.last_updated)} · ${esc(a.confidential)}${a.unverified_found ? ` · <span class="unv">${a.unverified_found} unverified</span>` : ""}</div></div><div class="acctop">${top}</div></header>
       ${sec(1, li(a.happening))}
       ${sec(2, `<table class="acctab"><thead><tr><th>Name</th><th>Org</th><th>Role</th><th>Influence</th><th>Sentiment</th><th>Last touch</th><th>Notes</th></tr></thead><tbody>${people}</tbody></table>`)}
       ${sec(3, li(a.goals))}
@@ -2090,11 +2139,13 @@
     if (!S.accStore || !S.accStore.accounts.length) { el.innerHTML = `<div class="projempty"><h2>Accounts</h2><p>No account plans yet. Account plans are Markdown files kept in the notebook (one per account, schema v1). They are read-only here: change them in the notebook, then import again. Open loops go into Projects automatically.</p>${tools}<p class="faint">${esc(where)}</p>${rej}</div>`; return; }
     const m = accountsModel();
     const counts = { all: S.accStore.accounts.length }; A.TIERS.forEach(t => counts[t] = S.accStore.accounts.filter(a => a.tier === t).length);
-    const list = m.list.map(x => `<button class="accli${m.sel && m.sel.a.slug === x.a.slug ? " sel" : ""}" data-accsel="${esc(x.a.slug)}" aria-pressed="${!!(m.sel && m.sel.a.slug === x.a.slug)}"><b>${esc(x.a.account)}</b> ${tierChip(x.a.tier)}${x.moveOver || x.ts.overdue ? ` <span class="c-over">● overdue</span>` : ""}${x.a.unverified_found ? ` <span class="unv">${x.a.unverified_found}</span>` : ""}</button>`).join("");
+    const hasRev = !!(DASH.revenue && DASH.revenue.current());
+    const accBtn = x => `<button class="accli${m.sel && m.sel.a.slug === x.a.slug ? " sel" : ""}${hasRev ? " accli3" : ""}" data-accsel="${esc(x.a.slug)}" aria-pressed="${!!(m.sel && m.sel.a.slug === x.a.slug)}">${hasRev ? `<span class="accn"><b>${esc(x.a.account)}</b>${x.moveOver || x.ts.overdue ? ` <span class="c-over">● overdue</span>` : ""}${x.a.unverified_found ? ` <span class="unv">${x.a.unverified_found}</span>` : ""}</span><span class="accrel">${tierChip(x.a.tier)}</span><span class="accrev">${revChip(x.a.account, x.a.slug)}</span>` : `<b>${esc(x.a.account)}</b> ${tierChip(x.a.tier)}${x.moveOver || x.ts.overdue ? ` <span class="c-over">● overdue</span>` : ""}${x.a.unverified_found ? ` <span class="unv">${x.a.unverified_found}</span>` : ""}`}</button>`;
+    const list = (hasRev ? `<div class="acclhead" role="row"><span>Account</span><span>Relationship</span><span>Revenue tier</span></div>` : "") + m.list.map(accBtn).join("");
     const all = A.listOrder(S.accStore, S.today, S.projStore);
     el.innerHTML = `<div class="acctools projtools"><h2>Accounts</h2><label>Tier <select id="acc-tier"><option value="">All (${counts.all})</option>${A.TIERS.map(t => `<option value="${t}"${S.accTier === t ? " selected" : ""}>${TIERW[t]} (${counts[t]})</option>`).join("")}</select></label> <input id="acc-q" placeholder="Find account" value="${esc(S.accQ)}" aria-label="Find account"> ${tools} <span class="faint projasof">${esc(where)} · contacts: ${S.contacts ? S.contacts.contacts.length : 0}</span></div>${rej}
 ${ask}
-      <div class="accwrap"><nav class="acclist" aria-label="Accounts">${list || `<p class="faint">No accounts match.</p>`}</nav><div class="accmain">${m.sel ? accPage(m.sel, false) : ""}</div></div>
+      <div class="accwrap${hasRev ? " has-rev" : ""}"><nav class="acclist" aria-label="Accounts">${m.list.length ? list : `<p class="faint">No accounts match.</p>`}</nav><div class="accmain">${m.sel ? accPage(m.sel, false) : ""}</div></div>
       <div class="accprint" aria-hidden="true">${all.map(x => accPage(x, true)).join("")}</div>
       <div class="faint projfoot">Read-only: account plans change in the notebook, then File → Import account plans. No pricing or dollar figures. Rev ${REV}</div>`;
   }
@@ -2238,7 +2289,7 @@ ${ask}
     const lbl = esc(r.title), dis = task ? "" : ` disabled title="Not a To Do task"`;
     return `<div class="frow${anim ? " anim" : ""}" role="listitem" tabindex="0" data-row="${esc(r.id)}" data-task="${esc(task)}" data-acct="${esc(r.account || "")}" data-person="${esc(r.person || "")}"${anim && !reducedMotion() ? ` style="animation-delay:${Math.min(i, 20) * 30}ms"` : ""} aria-label="${esc(st[0])}: ${lbl}${r.account ? ", " + esc(r.account) : ""}">
       <span class="st c-${st[2]}">${icon(st[1])} ${st[0]}</span>
-      <span class="acct">${r.account ? `<span class="an">${esc(r.account)}</span> ${keyChip(r.account)}` : '<span class="muted">—</span>'}</span>
+      <span class="acct">${r.account ? `<span class="an">${esc(r.account)}</span>${revChip(r.account)} ${keyChip(r.account)}` : '<span class="muted">—</span>'}</span>
       <span class="per">${esc(r.person || "—")}</span>
       <span class="act">${act}</span>
       <span class="nx">${whenText(r)}</span>

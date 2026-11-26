@@ -17,3 +17,6 @@ __pycache__/
 # 00.12.000 Kanban exports and local Superdesign work (never commit)
 dash-kanban-*.json
 .superdesign/
+
+# Revenue potential feed is generated locally from CSVs and must never be committed.
+Data/revenue-potential.js
