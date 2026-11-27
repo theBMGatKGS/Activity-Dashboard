@@ -1,5 +1,9 @@
 # Release notes — Activity Dashboard
 
+## 00.13.003_261127 (Nov 27 2026)
+- Housekeeping only: an unused plaintext-window helper is gone, and the revenue module comment now states that the feed is read from `revenue-potential.js.enc` after unlock, never from a plaintext file.
+
+
 ## 00.13.002_261126 (Nov 26 2026)
 - The revenue feed is loaded only from the decrypted `revenue-potential.js.enc` after unlock.  A plaintext file beside the app is never read, even with no Data folder or when folder permission has lapsed.
 - If you copy a plaintext `.js` into a cloud-synced Data folder so the dashboard can encrypt it, that copy can appear in OneDrive history or the recycle bin before Sync encrypts and deletes it.

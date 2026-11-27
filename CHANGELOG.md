@@ -1,5 +1,11 @@
 # Changelog — Activity Dashboard
 
+## 00.13.003_261127 (Nov 27 2026)
+- Unused `loadWindow` helper removed.  It read a global `DASH_REVENUE_POTENTIAL` assignment, which the encrypted-only path no longer uses.  The feed is still loaded only from a decrypted `revenue-potential.js.enc` after unlock (`DASH.revenue.load`).
+- The `js/revenue.js` header comment now describes that encrypted-only path: `revenue-potential.js.enc` is read after unlock, and a plaintext file is never loaded.
+- Tests: RV8 covers `reset` after `load`.  Service worker cache `dash-shell-00.13.003_261127`.
+
+
 ## 00.13.002_261126 (Nov 26 2026)
 - The revenue feed is loaded only from a decrypted `revenue-potential.js.enc` after unlock.  The same-origin script fallback (`config.js` `revenuePath`, and `Data/revenue-potential.js` when no folder is connected or when a stored folder's permission has lapsed) is removed.  Tests inject a fixture in memory (`DASH.revenue.load`) or use the encrypted folder.  T44 proves a plaintext file beside the app is never loaded over `file://`, over http, or with a lapsed permission.
 - Docs caution that a plaintext `.js` dropped into a cloud-synced Data folder can appear in OneDrive history or the recycle bin before the app encrypts and deletes it.  The hand-off flow is unchanged pending a decision on the box-to-computer leg.

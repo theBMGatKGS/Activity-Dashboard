@@ -162,16 +162,13 @@ t("RV7 guardExport refuses revenue keys and dollar figures", () => {
   assert.strictEqual(RV.guardExport("copy-for-manager", "Northwind Example: design review closed out."), "Northwind Example: design review closed out.");
 });
 
-t("RV8 loadWindow reads DASH_REVENUE_POTENTIAL and reset clears it", () => {
+t("RV8 reset clears a feed loaded in memory", () => {
   RV.reset();
-  globalThis.DASH_REVENUE_POTENTIAL = raw;
-  const f = RV.loadWindow();
+  const f = RV.load(raw);
   assert.strictEqual(f.accounts.length, 3);
   assert.strictEqual(RV.current().accounts.length, 3);
   RV.reset();
   assert.strictEqual(RV.current(), null);
-  delete globalThis.DASH_REVENUE_POTENTIAL;
-  assert.strictEqual(RV.loadWindow(), null);
 });
 
 t("RV9 formatCompact uses millions or thousands, never a bare T1 label", () => {

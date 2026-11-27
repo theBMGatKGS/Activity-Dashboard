@@ -1,4 +1,4 @@
-# Revenue potential feed (00.13.002)
+# Revenue potential feed (00.13.003)
 
 The dashboard reads this feed only as `revenue-potential.js.enc` (envelope `purpose` `revenue`, AES-256-GCM with the Data folder's keyring).  On the GitHub hub it travels as an opaque `blob-<32 hex>.enc` like every other data file.  Never commit the plaintext or the `.enc` file.
 

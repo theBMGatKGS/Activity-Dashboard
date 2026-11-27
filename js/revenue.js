@@ -1,4 +1,5 @@
-/* Revenue potential feed (box-generated Data/revenue-potential.js).  Dollar estimates are scoped
+/* Revenue potential feed (encrypted Data/revenue-potential.js.enc, read after unlock).
+   A plaintext revenue-potential.js is never loaded.  Dollar estimates are scoped
    to this module only: R.hasMoney is skipped solely for this feed's numeric *_usd fields.
    Text fields (account, basis, status, and so on) still run hasMoney and reject on a hit.
    Every rendered figure carries the label "Estimate (public data)."
@@ -120,11 +121,6 @@
   function load(raw) {
     feed = parse(raw);
     return feed;
-  }
-
-  function loadWindow() {
-    if (!g.DASH_REVENUE_POTENTIAL) return null;
-    return load(g.DASH_REVENUE_POTENTIAL);
   }
 
   function current() { return feed; }
@@ -352,7 +348,7 @@
   }
 
   g.DASH.revenue = {
-    ESTIMATE_LABEL, NO_PLAN_LABEL, parse, load, loadWindow, current, reset,
+    ESTIMATE_LABEL, NO_PLAN_LABEL, parse, load, current, reset,
     tierForPlanSlug, accountForPlanSlug, noPlanAccounts, tierForAccount, accountForName,
     formatFigure, formatRange, formatCompact, formatCompactRange, asOfLabel, asOfFromFeed,
     tierTotals, plannedAccounts, tierChipHtml, stripHtml, guardExport
