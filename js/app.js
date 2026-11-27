@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.13.003_261127";
+  const REV = "00.13.004_261127";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -359,24 +359,45 @@
       inp.oninput = upd; ok.onclick = () => { if (!R2.validMachine(inp.value)) return; d.remove(); res(inp.value); };
     });
   }
-  async function permOK(h) { try { return (await h.queryPermission({ mode: "readwrite" })) === "granted"; } catch (e) { return false; } }
+  // 00.13.004: the browser's folder-permission calls can stall (no prompt, and the promise never settles).  Boot and the
+  // Reconnect click never wait on one forever: a stalled check counts as "not granted", and the next click opens the picker.
+  const PERM_WAIT_MS = 3000, ASK_WAIT_MS = 8000;
+  function permWithin(p, ms) { let t; return Promise.race([Promise.resolve(p), new Promise(res => { t = setTimeout(() => res("stalled"), ms); })]).finally(() => clearTimeout(t)); }
+  async function permOK(h) {
+    try { const r = await permWithin(h.queryPermission({ mode: "readwrite" }), PERM_WAIT_MS); if (r === "stalled") S.permStalled = true; return r === "granted"; }
+    catch (e) { return false; }
+  }
   async function connectStored() {
     if (window.DASH_TEST_FS) { S.dirStored = window.DASH_TEST_FS; if (!window.DASH_TEST_FS.denied) { S.dir = S.dirStored; S.granted = true; } return; }   // test harness only (denied: permission lapsed; S.dir stays null and autoloadRevenue must not fall back to a same-origin script)
     let h = null; try { h = await DB.get("dataDir"); } catch (e) { h = null; }
     if (!h || !h.queryPermission) return;
     S.dirStored = h; if (await permOK(h)) { S.dir = h; S.granted = true; }
   }
+  let permAsk = null;   // 00.13.004: a reconnect request the browser hasn't answered yet
   async function connectFolder() {
     try {
-      if (S.dirStored && !S.granted && S.dirStored.requestPermission) {   // reconnect: one click, same folder
-        if ((await S.dirStored.requestPermission({ mode: "readwrite" })) === "granted") { S.dir = S.dirStored; S.granted = true; await afterConnect(); return; }
+      // Reconnect: one click, same folder.  Skipped when the browser's permission check stalled (at boot or on an earlier
+      // click), or a request is still unanswered: then the picker opens at once, while this click still counts as a user action.
+      if (S.dirStored && !S.granted && S.dirStored.requestPermission && !S.permStalled && !permAsk) {
+        const stored = S.dirStored; let ask;
+        try { ask = Promise.resolve(stored.requestPermission({ mode: "readwrite" })); } catch (e) { ask = Promise.reject(e); }
+        permAsk = ask;
+        const r = await permWithin(ask, ASK_WAIT_MS);
+        if (r === "stalled") {
+          S.permStalled = true;
+          ask.then(v => { if (permAsk === ask) permAsk = null; if (v === "granted" && !S.granted && S.dirStored === stored) { S.dir = stored; S.granted = true; S.permStalled = false; afterConnect().catch(e => banner("Could not connect the folder: " + ((e && e.message) || e), true)); } }, () => { if (permAsk === ask) permAsk = null; });
+          banner("⚠ The browser didn't answer the folder permission request.  Click ⚠ Reconnect Data folder again and pick the Dashboard/Data folder.", true); renderSync(); return;
+        }
+        permAsk = null;
+        if (r === "granted") { S.dir = S.dirStored; S.granted = true; await afterConnect(); return; }
       }
       if (!window.showDirectoryPicker) { banner("This browser can't connect a folder. Use File → GitHub sync… (works on iPad), or open the dashboard in Edge or Chrome.", true); return; }
       const h = await window.showDirectoryPicker({ id: "dash-data", mode: "readwrite" });
       if (h.name !== "Data" && !confirm(`You picked "${h.name}". The dashboard expects the Dashboard/Data folder. Use "${h.name}" anyway?`)) return;
-      if ((await h.queryPermission({ mode: "readwrite" })) !== "granted" && (await h.requestPermission({ mode: "readwrite" })) !== "granted") { banner("Folder access was not granted.", true); return; }
+      const q = await permWithin(h.queryPermission({ mode: "readwrite" }), PERM_WAIT_MS);   // the picker asked for readwrite; a stalled check doesn't undo that
+      if (q !== "granted" && q !== "stalled" && (await h.requestPermission({ mode: "readwrite" })) !== "granted") { banner("Folder access was not granted.", true); return; }
       try { await DB.set("dataDir", h); } catch (e) { banner("Connected for this session only (the browser would not save the folder handle).", true); }
-      S.dir = S.dirStored = h; S.granted = true; await afterConnect();
+      S.dir = S.dirStored = h; S.granted = true; S.permStalled = false; permAsk = null; await afterConnect();
     } catch (e) { if (e && e.name !== "AbortError") banner("Could not connect the folder: " + (e.message || e), true); }
   }
   async function afterConnect() {
@@ -987,7 +1008,7 @@
     if (!S.dir && !window.showDirectoryPicker && !window.DASH_TEST_FS) { warn = true; act = "hub"; txt = "⚠ Set up GitHub sync"; tip = "This browser can't connect a folder (e.g. iPad Safari). Click to sync through your private GitHub data repo instead. Other option: File → Save my time file… / Open time files…."; }
     else if (!S.dirStored) { warn = true; act = "connect"; txt = "⚠ Connect Data folder"; tip = "Click and pick the Dashboard/Data folder so time syncs between your machines."; }
     else if (S.vault && S.vault.kr && !S.vault.key && S.granted) { warn = true; act = "encryption"; txt = S.vault.snapWaiting ? "🔒 New snapshot waiting · Unlock to import" : "🔒 Data locked"; tip = S.vault.snapWaiting ? `A newer snapshot is in the Data folder (${S.vault.snapWaiting.names.join(", ")}). Click to unlock; it is then encrypted, loaded, and the plain file deleted.` : "The Data folder is encrypted. Click to unlock with your passphrase."; }
-    else if (!S.granted) { warn = true; act = "connect"; txt = "⚠ Reconnect Data folder"; tip = "The browser needs your OK again to use the Data folder. Click, then Allow. New snapshots are checked once it's reconnected."; }
+    else if (!S.granted) { warn = true; act = "connect"; txt = "⚠ Reconnect Data folder"; tip = S.permStalled ? "The browser didn't answer its folder permission check. Click and pick the Dashboard/Data folder again. New snapshots are checked once it's reconnected." : "The browser needs your OK again to use the Data folder. Click, then Allow. New snapshots are checked once it's reconnected."; }
     else if (S.aboutMe && S.aboutMe.length) { warn = true; const mx = Math.max(...S.aboutMe.map(r => r.ahead_min)), by = [...new Set(S.aboutMe.map(r => r.by))].join(", ");
       txt = "⚠ This computer's clock is ahead"; tip = `${by} sees time stamps from this computer up to ${mx} min in the future. Set this computer's clock to automatic, then Help → FAQ → "Repair clock stamps".`; }
     else if (S.held && S.held.length) { warn = true; const who = [...new Set(S.held.map(e => e.machine))].join(", ");

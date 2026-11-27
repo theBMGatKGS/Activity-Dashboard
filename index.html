@@ -6,7 +6,7 @@
 <!-- 00.03.003 CSP: only this site's own scripts and connections (00.04: plus the GitHub API, for the encrypted data hub). style-src also allows inline style ATTRIBUTES, which the UI uses for layout (no script can run from them). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.github.com; form-action 'none'">
 <title>Activity Dashboard</title>
-<meta name="description" content="Activity Dashboard 00.13.003_261127 — local-first app, encrypted Data folder, installable">
+<meta name="description" content="Activity Dashboard 00.13.004_261127 — local-first app, encrypted Data folder, installable">
 <link rel="icon" href="assets/icon-16.png" sizes="16x16" type="image/png">
 <link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="assets/icon-64.png" sizes="64x64" type="image/png">
@@ -202,7 +202,7 @@
     <details><summary>…print my weekly sheet or Manager's?</summary><b>File → Print my sheet…</b> / <b>Print Manager's sheet…</b>. Choose landscape; for a PDF pick "Save as PDF".</details>
     <details><summary>…keep an item off Manager's sheet?</summary>Add the <b>Withhold</b> category to the task in Microsoft To Do. The next snapshot carries it through.</details>
     <details><summary>…set up the dashboard on my second computer?</summary>Open the same <code>Dashboard/index.html</code> from OneDrive in Chrome or Edge, name the computer (e.g. <b>workpc</b>), click <b>⚠ Connect Data folder</b> and pick <code>Dashboard/Data</code>. Your other computer's time appears within a minute of OneDrive syncing.</details>
-    <details><summary>…reconnect the Data folder?</summary>If the chip says <b>⚠ Reconnect Data folder</b>, click it and press Allow. The browser sometimes asks again after a restart.</details>
+    <details><summary>…reconnect the Data folder?</summary>If the chip says <b>⚠ Reconnect Data folder</b>, click it and press Allow. The browser sometimes asks again after a restart.  If the browser shows no prompt, the dashboard opens the folder picker instead (at once, or on the next click after a banner says the browser didn't answer): pick <code>Dashboard/Data</code> and allow edit access.</details>
     <details><summary>…sync right now?</summary>Click the sync chip, or File → Sync now.</details>
     <details><summary>…back up or move my time entries?</summary>They're already in <code>Data/time-*.json</code> in OneDrive. <b>File → Export local data…</b> still saves a JSON backup of this browser.</details>
     <details><summary>…see trends?</summary>Press <b>Show trends</b> above the totals.</details></section>
@@ -239,6 +239,7 @@
    <section id="help-keys"><h2>Keyboard shortcuts</h2><p>On Daily Focus (off while you type in a field or a dialog is open):</p><table><tr><th>Key</th><th>Does</th></tr>
     <tr><td><code>j</code> / <code>k</code></td><td>Next / previous row</td></tr><tr><td><code>d</code></td><td>✓ Done on the focused row</td></tr><tr><td><code>s</code></td><td>Snooze menu (arrow keys, Enter, Esc)</td></tr><tr><td><code>t</code></td><td>Log touch</td></tr><tr><td><code>Tab</code></td><td>Squares → meetings → sections; Enter on a square jumps to its section</td></tr></table></section>
    <section id="help-rev"><h2>Revision log</h2><table><tr><th>Revision</th><th>Date</th><th>Changes</th></tr>
+    <tr><td class="mono">00.13.004_261127</td><td>Nov 27 2026</td><td>Reconnect no longer freezes when the browser never answers its folder permission check.  The dashboard finishes loading, and one click on ⚠ Reconnect Data folder opens the folder picker.  If a reconnect request goes unanswered, a banner says so and the next click opens the picker.</td></tr>
     <tr><td class="mono">00.13.003_261127</td><td>Nov 27 2026</td><td>Unused loadWindow helper removed.  The js/revenue.js header comment describes the encrypted-only path: revenue-potential.js.enc is read after unlock, and a plaintext file is never loaded.</td></tr>
     <tr><td class="mono">00.13.002_261126</td><td>Nov 26 2026</td><td>The revenue feed is loaded only from a decrypted revenue-potential.js.enc after unlock.  A plaintext file beside the app is never loaded, including over file://, over http, and when a stored folder's permission has lapsed.  Copying a plaintext .js into a cloud-synced Data folder can leave a copy in OneDrive history or the recycle bin before Sync encrypts and deletes it.</td></tr>
     <tr><td class="mono">00.13.001_261126</td><td>Nov 26 2026</td><td>The revenue feed is read only from revenue-potential.js.enc (purpose revenue) after unlock; a plaintext copy in an encrypted Data folder is encrypted in place and deleted, like snapshots.  Lock clears the in-memory feed and the strip and chips.  Export guards check Word and xlsx text before zipping, and only human text fields in Graph JSON, so clean exports are not refused; a blocked export shows a toast.  Prototype-key tiers are refused.  The converter refuses a non-ignored path inside the repo and reports non-UTF-8 CSVs as file:line.</td></tr>

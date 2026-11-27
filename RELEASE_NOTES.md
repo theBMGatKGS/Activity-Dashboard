@@ -1,5 +1,9 @@
 # Release notes — Activity Dashboard
 
+## 00.13.004_261127 (Nov 27 2026)
+- If the browser never answers its folder permission check, the dashboard still finishes loading, and ⚠ Reconnect Data folder opens the folder picker instead of doing nothing.  Pick `Dashboard/Data` and allow edit access.
+
+
 ## 00.13.003_261127 (Nov 27 2026)
 - Housekeeping only: an unused plaintext-window helper is gone, and the revenue module comment now states that the feed is read from `revenue-potential.js.enc` after unlock, never from a plaintext file.
 
