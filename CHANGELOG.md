@@ -4,7 +4,8 @@
 - Boot no longer waits forever on the browser's folder permission check.  When `queryPermission` on the stored Data folder never settles, boot treats the folder as not granted after 3 s and finishes loading, so the as-of chip no longer stays on "Loading…".  The stall has been possible since 00.02.000; it is not a 00.13 regression.
 - ⚠ Reconnect Data folder (and File → Connect Data folder…) no longer waits forever on `requestPermission`.  After a stalled check, the click opens the folder picker at once, while it still counts as a user action.  A reconnect request with no answer in 8 s shows a banner, and the next click opens the picker.  If the browser answers later with Allow, the folder connects then.
 - After the picker, a stalled `queryPermission` on the picked folder doesn't block either (the picker already asked for edit access).
-- Tests: T45 covers a stalled check at boot, a stalled reconnect request, and the one-click reconnect control.  Service worker cache `dash-shell-00.13.004_261127`.
+- QA round 1 (same revision): the "browser didn't answer" banner is cleared once a connect succeeds (L1, only that banner).  Connect is single-flight: once the picker path starts, a late Allow for the old stored folder is ignored, so connect runs once and nothing is written to the old folder when a different folder is picked (L2).  The stalled flag is also reset after a sync whose permission check succeeds (Info).
+- Tests: T45 covers a stalled check at boot, a stalled reconnect request, a late Allow while the picker is open with a different folder picked, and the one-click reconnect control.  T45 A now polls up to 10 s for the time file instead of checking the moment the chip changes, and it polls through Playwright so the page's file writes keep being served while it waits (M1), and B and D check that the banner is cleared.  Service worker cache `dash-shell-00.13.004_261127`.
 
 
 ## 00.13.003_261127 (Nov 27 2026)

@@ -373,25 +373,28 @@
     if (!h || !h.queryPermission) return;
     S.dirStored = h; if (await permOK(h)) { S.dir = h; S.granted = true; }
   }
-  let permAsk = null;   // 00.13.004: a reconnect request the browser hasn't answered yet
+  let permAsk = null, connectSeq = 0;   // 00.13.004: a reconnect request the browser hasn't answered yet; connectSeq makes connect single-flight
+  const STALL_MSG = "⚠ The browser didn't answer the folder permission request.  Click ⚠ Reconnect Data folder again and pick the Dashboard/Data folder.";
+  function clearStallBanner() { const b = $("#banner"); if (b && b.textContent === STALL_MSG) { b.textContent = ""; b.className = "hidden"; } }   // only this banner
   async function connectFolder() {
     try {
       // Reconnect: one click, same folder.  Skipped when the browser's permission check stalled (at boot or on an earlier
       // click), or a request is still unanswered: then the picker opens at once, while this click still counts as a user action.
       if (S.dirStored && !S.granted && S.dirStored.requestPermission && !S.permStalled && !permAsk) {
-        const stored = S.dirStored; let ask;
+        const stored = S.dirStored, seq = ++connectSeq; let ask;
         try { ask = Promise.resolve(stored.requestPermission({ mode: "readwrite" })); } catch (e) { ask = Promise.reject(e); }
         permAsk = ask;
         const r = await permWithin(ask, ASK_WAIT_MS);
         if (r === "stalled") {
           S.permStalled = true;
-          ask.then(v => { if (permAsk === ask) permAsk = null; if (v === "granted" && !S.granted && S.dirStored === stored) { S.dir = stored; S.granted = true; S.permStalled = false; afterConnect().catch(e => banner("Could not connect the folder: " + ((e && e.message) || e), true)); } }, () => { if (permAsk === ask) permAsk = null; });
-          banner("⚠ The browser didn't answer the folder permission request.  Click ⚠ Reconnect Data folder again and pick the Dashboard/Data folder.", true); renderSync(); return;
+          ask.then(v => { if (permAsk === ask) permAsk = null; if (v === "granted" && seq === connectSeq && !S.granted && S.dirStored === stored) { S.dir = stored; S.granted = true; S.permStalled = false; afterConnect().catch(e => banner("Could not connect the folder: " + ((e && e.message) || e), true)); } }, () => { if (permAsk === ask) permAsk = null; });
+          banner(STALL_MSG, true); renderSync(); return;
         }
         permAsk = null;
         if (r === "granted") { S.dir = S.dirStored; S.granted = true; await afterConnect(); return; }
       }
       if (!window.showDirectoryPicker) { banner("This browser can't connect a folder. Use File → GitHub sync… (works on iPad), or open the dashboard in Edge or Chrome.", true); return; }
+      ++connectSeq;   // the picker path is taken: a late answer to an earlier reconnect request is ignored from here on (L2)
       const h = await window.showDirectoryPicker({ id: "dash-data", mode: "readwrite" });
       if (h.name !== "Data" && !confirm(`You picked "${h.name}". The dashboard expects the Dashboard/Data folder. Use "${h.name}" anyway?`)) return;
       const q = await permWithin(h.queryPermission({ mode: "readwrite" }), PERM_WAIT_MS);   // the picker asked for readwrite; a stalled check doesn't undo that
@@ -401,7 +404,7 @@
     } catch (e) { if (e && e.name !== "AbortError") banner("Could not connect the folder: " + (e.message || e), true); }
   }
   async function afterConnect() {
-    S.seen = {}; await syncNow(true);
+    clearStallBanner(); S.seen = {}; await syncNow(true);
     if (!S.own.length || !Object.keys(S.fileEvents).includes(R2.fileName(S.machine))) await writeOwn();
     toast("Data folder connected. Syncing every " + POLL_MS / 1000 + " s.");
   }
@@ -886,7 +889,7 @@
     S.problems = S.problems.filter(p => p.startsWith("picked"));
     if (!S.dir) { await scriptPoll(); S.lastSync = new Date(); renderSync(); return; }
     if (!window.DASH_TEST_FS && !(await permOK(S.dir))) { S.granted = false; render(); return; }
-    S.granted = true; let changed = false; const names = new Set(); let snapOk = false, snapRaw = null, logObj = null, feeds = {}, plain = [], kept = [], keyringSeen = false;
+    S.granted = true; S.permStalled = false; let changed = false; const names = new Set(); let snapOk = false, snapRaw = null, logObj = null, feeds = {}, plain = [], kept = [], keyringSeen = false;
     if (S.vault.kr && !S.vault.key) { await scanWaiting(); clearRevenue(); S.lastSync = new Date(); render(); return; }   // encrypted and locked: touch nothing (00.09.001: names and dates only); clear the in-memory revenue feed
     S.vault.snapWaiting = null;
     // 00.05.002: GitHub sync is attached on any sync once the folder is unlocked, not only at start-up (a folder unlocked later,
