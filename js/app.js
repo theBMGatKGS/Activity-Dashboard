@@ -77,6 +77,15 @@
     return JSON.parse(m ? m[1] : text);
   }
   function clearHealth() { S.health = null; S.hLoaded = false; S.hDirty = false; S._insKey = null; if (S._ins) { S._ins.destroy(); S._ins = null; } }   // 00.14.000: lock drops the decrypted health numbers and the drawn wall
+
+  // 00.14.000 (L2): Lock reaches every open tab and wall page of this browser.  The signal carries no data, only "lock now".
+  // BroadcastChannel first, a localStorage "storage" event as the fallback; the tab that sent it already locked itself.
+  async function lockLocal() { detachHub(); nbDetach(); hubCodec = null; DB.setCipher(null); S.vault.key = null; await rememberKey(false); S.vault.locked = true; clearRevenue(); clearHealth(); banner("🔒 Locked. File → Encryption… to unlock.", true); render(); if (S.view !== "kanban") renderKanban(); }
+  let lockCh = null; try { if (typeof BroadcastChannel === "function") lockCh = new BroadcastChannel("dash-lock-v1"); } catch (e) { lockCh = null; }
+  function lockSignal() { let sent = false; try { if (lockCh) { lockCh.postMessage({ t: "lock" }); sent = true; } } catch (e) { /* fall through */ } try { localStorage.setItem("dash-lock-signal", String(Date.now()) + Math.random()); } catch (e) { /* optional */ } return sent; }
+  function onLockSignal() { if (S.vault && S.vault.key && !S.vault.locked) lockLocal().catch(() => {}); }
+  if (lockCh) lockCh.onmessage = ev => { if (ev && ev.data && ev.data.t === "lock") onLockSignal(); };
+  try { window.addEventListener("storage", e => { if (e.key === "dash-lock-signal" && e.newValue) onLockSignal(); }); } catch (e) { /* optional */ }
   function clearRevenue() {
     if (DASH.revenue) DASH.revenue.reset();
     try { delete window.DASH_REVENUE_POTENTIAL; } catch (e) { window.DASH_REVENUE_POTENTIAL = undefined; }
@@ -674,7 +683,7 @@
     (d, done) => d.querySelectorAll("[data-v]").forEach(b => b.onclick = () => done(b.dataset.v)));
     if (act === "rem") { await rememberKey(!S.vault.remembered); toast(S.vault.remembered ? "Remembered on this computer." : "Forgotten: you'll be asked for the passphrase next time."); }
     // Lock: the hub client (and the token it holds) and the name codec leave memory too; unlocking attaches them again.
-    if (act === "lock") { detachHub(); nbDetach(); hubCodec = null; DB.setCipher(null); S.vault.key = null; await rememberKey(false); S.vault.locked = true; clearRevenue(); clearHealth(); banner("🔒 Locked. File → Encryption… to unlock.", true); render(); if (S.view !== "kanban") renderKanban(); }
+    if (act === "lock") { await lockLocal(); lockSignal(); }
     if (act === "del") await deletePlainNow();
     if (act === "discardHist" && confirm("Discard the backup of your trend history kept by the 00.09.001 cleanup?\n\nYour current history is not changed.  Without the backup, the removed example weeks can't be put back.\n\nOK = discard. Cancel = keep it (it is discarded on its own after 30 days).")) { await DB.set("historyBackup0901", undefined); S.vault.hasHistBackup = false; toast("History backup discarded."); }
     if (act && act.startsWith("ref:")) await deleteRefused(act.slice(4));
@@ -892,7 +901,7 @@
     if (!S.dir) { await scriptPoll(); S.lastSync = new Date(); renderSync(); return; }
     if (!window.DASH_TEST_FS && !(await permOK(S.dir))) { S.granted = false; render(); return; }
     S.granted = true; S.permStalled = false; let changed = false; const names = new Set(); let snapOk = false, snapRaw = null, logObj = null, feeds = {}, plain = [], kept = [], keyringSeen = false;
-    if (S.vault.kr && !S.vault.key) { await scanWaiting(); clearRevenue(); S.lastSync = new Date(); render(); return; }   // encrypted and locked: touch nothing (00.09.001: names and dates only); clear the in-memory revenue feed
+    if (S.vault.kr && !S.vault.key) { await scanWaiting(); clearRevenue(); clearHealth(); S.lastSync = new Date(); render(); return; }   // encrypted and locked: touch nothing (00.09.001: names and dates only); clear the in-memory revenue feed
     S.vault.snapWaiting = null;
     // 00.05.002: GitHub sync is attached on any sync once the folder is unlocked, not only at start-up (a folder unlocked later,
     // e.g. after "Not now", a folder reconnect or a recovery-key reset, otherwise never synced with the hub). A saved set-up
@@ -2942,14 +2951,17 @@ ${ask}
     if (tExample()) { toast("⚠ Load your real data first: health data is never mixed with EXAMPLE DATA.  Nothing was imported."); return; }
     if (!tCanSave()) { toast("⚠ Health data is saved only encrypted.  Connect an encrypted Data folder and unlock it first.  Nothing was imported."); return; }
     await loadHealth();
-    const by = {}; let warn = 0, files_ok = 0;
+    const by = Object.create(null); let warn = 0, files_ok = 0;   // no prototype: a day key from a file can never be __proto__ (the adapter also refuses non-dates)
     for (const [, text] of files) {
       let j; try { j = JSON.parse(text); } catch (e) { warn++; continue; }
-      const r = IH.fromHealthAutoExport(j); if (r.warnings.length && !Object.keys(r.byDate).length) { warn++; continue; }
-      files_ok++; Object.keys(r.byDate).forEach(k => { const o = by[k] || (by[k] = {}); Object.keys(r.byDate[k]).forEach(f => { if (r.byDate[k][f] != null) o[f] = r.byDate[k][f]; }); });
+      let r; try { r = IH.fromHealthAutoExport(j); } catch (e) { warn++; continue; }   // 00.14.000 (L1): a malformed file is skipped and counted, never thrown
+      if (r.warnings.length && !Object.keys(r.byDate).length) { warn++; continue; }
+      files_ok++; Object.keys(r.byDate).forEach(k => { if (!IH.realDay(k)) return; const o = by[k] || (by[k] = Object.create(null)); Object.keys(r.byDate[k]).forEach(f => { if (IH.FIELDS.includes(f) && r.byDate[k][f] != null) o[f] = r.byDate[k][f]; }); });
     }
     if (!Object.keys(by).length) { toast("⚠ Nothing was imported: no steps, resting heart rate, HRV or sleep found. In Health Auto Export choose JSON, version 2, with those metrics."); return; }
-    const res = IH.mergeDays(S.health, by, nowDate().toISOString()); S.health = res.store; S._insKey = null;
+    const res = IH.mergeDays(S.health, by, nowDate().toISOString());
+    if (!res.days) { toast("⚠ Nothing was imported: no usable steps, resting heart rate, HRV or sleep values were found." + (warn ? "  " + warn + " file" + (warn === 1 ? "" : "s") + " skipped." : "")); return; }
+    S.health = res.store; S._insKey = null;
     try { await saveHealth(); toast(`Imported ${res.days} day${res.days === 1 ? "" : "s"} of health data (${res.added} new), stored encrypted.${warn ? "  " + warn + " file" + (warn === 1 ? "" : "s") + " skipped." : ""}`); }
     catch (e) { S.hDirty = true; toast("Imported here; the folder copy didn't check out and will be written at the next sync."); }
     render();

@@ -34,6 +34,18 @@ fx["data"]["workouts"] = [{"name": S2, "route": [{"latitude": 40.1234, "longitud
 tmp = pathlib.Path(tempfile.mkdtemp()); imp = tmp / "export.json"; imp.write_text(json.dumps(fx))
 bad = tmp / "bad.json"; bad.write_text(json.dumps({"data": {"metrics": [{"name": "body_mass", "units": "lb", "data": [{"date": "2026-10-18 00:00:00 -0500", "qty": 1}]}]}}))
 notjson = tmp / "x.json"; notjson.write_text("this is not json")
+# M1 / L1 (QA 00.14.000): fictional adversarial files.  Prototype keys as dates, plus malformed shapes that used to throw.
+poll = json.loads(json.dumps(fx))
+for m in poll["data"]["metrics"]:
+    if m["name"] == "step_count": m["data"] += [{"date": "__proto__", "qty": 13579, "source": S1}, {"date": "constructor", "qty": 12345}]
+    if m["name"] == "sleep_analysis": m["data"].append(dict(m["data"][0], sleepEnd="__proto__", sleepStart="__proto__"))
+    if m["name"] == "resting_heart_rate": m["data"].append({"date": "prototype", "qty": 61})
+poll["data"]["metrics"].append({"name": "__proto__", "data": [{"date": "2026-10-18 00:00:00 -0500", "qty": 999}]})
+pollf = tmp / "polluted.json"; pollf.write_text(json.dumps(poll))
+malf = []
+for i, o in enumerate([{"data": {"metrics": {"name": "step_count"}}}, {"data": {"metrics": [None, {"name": "step_count", "data": [None, 5]}]}},
+                       {"data": {"metrics": [{"name": "sleep_analysis", "data": [{"startDate": "x", "endDate": "garbage text", "value": "deep", "qty": 1}]}]}}, [], 5]):
+    f = tmp / f"malformed{i}.json"; f.write_text(json.dumps(o)); malf.append(f)
 
 FS_JS = (SRC / "tests/t21_vault.py").read_text().split('FS_JS = """', 1)[1].split('"""', 1)[0]
 app = tmp / "Dashboard"; shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", ".git"))
@@ -97,6 +109,23 @@ with sync_playwright() as p:
     idb = mac.evaluate("DASH.db.getRaw('healthStore')"); itxt = json.dumps(idb)
     check(idb and idb.get("dashCache") == 1 and isinstance(idb.get("env"), str) and not re.search(r'steps|sleepH|hrv', itxt), "IndexedDB cache holds only an envelope")
     ex = mac.evaluate("DASH.db.exportAll().then(o => JSON.stringify(o))"); check("healthStore" not in ex and "sleepH" not in ex and '"steps"' not in ex, "the local-data export has no health")
+    # 4b. M1: prototype-key payload imports only the real days and never touches Object.prototype
+    before_store = mac.evaluate("JSON.stringify(DASH.app.state.health.days)")
+    t = do_import(mac, pollf)
+    pk = mac.evaluate("""() => ['steps','sleepH','sleepQ','deepH','remH','awakeH','rhr','hrv','at','core','asleep'].filter(k => k in Object.prototype)""")
+    check(not pk and mac.evaluate("({}).steps === undefined && Object.keys(Object.prototype).length === 0"), f"M1: a __proto__ / constructor / prototype payload leaves Object.prototype untouched ({pk})")
+    m = re.fullmatch(r"Imported (\d+) days? of health data \((\d+) new\), stored encrypted\.", t)
+    check(m is not None and m.group(1) == "45" and m.group(2) == "0", f"M1: the toast counts only the real days ({t!r})")
+    stjson = mac.evaluate("JSON.stringify(DASH.app.state.health)")
+    check(not re.search(r"13579|12345|\b999\b", stjson) and all(re.fullmatch(r"\d{4}-\d\d-\d\d", k) for k in json.loads(stjson)["days"]), "M1: no value or key from the prototype rows is stored")
+    dec2 = mac.evaluate("""(async () => { const r = await window.DASH_TEST_FS.getFileHandle('health-store.json.enc').then(h => h.getFile()).then(f => f.text()); const k = DASH.app.state.vault; return DASH.vault.decrypt(k.key, k.kr, r, 'health'); })()""")
+    check(sorted(json.loads(dec2)["days"]) == sorted(json.loads(before_store)) and not re.search(r"13579|12345", dec2), "M1: the encrypted store has the same 45 days and no polluted value")
+    # 4c. L1: malformed files give a friendly notice, never a page error
+    nerr = len(errors)
+    for f in malf:
+        t = do_import(mac, f); check("Nothing was imported" in t, f"L1: {f.name} shows a friendly notice ({t[:70]!r})")
+    check(len(errors) == nerr, "L1: no uncaught page errors from malformed files")
+    check(mac.evaluate("Object.keys(DASH.app.state.health.days).length") == 45, "L1: a malformed file changes nothing")
     # 5. the wall
     mac.click('.tab[data-view="focus"]'); mac.click('.tab[data-view="insights"]'); mac.wait_for_selector("#view-insights .iw-card .cbody svg", timeout=10000); mac.wait_for_timeout(700)
     muted = set(mac.eval_on_selector_all("#view-insights .iw-card:has(.mute)", "e => e.map(x => x.id)"))
@@ -105,6 +134,13 @@ with sync_playwright() as p:
     mac.click('#periods button[data-r="week"]'); mac.wait_for_timeout(600)
     check(mac.inner_text("#ch-sleep") not in ("", "–", "-"), f"the Avg sleep chip shows a value in the Week window ({mac.inner_text('#ch-sleep')!r})")
     if SHOTS: mac.screenshot(path=str(SHOTS / "insights-tab-real-with-health-1600x1000.png"))
+    # 5b. L2: Lock in this tab locks an open wall page (BroadcastChannel) and a page with no BroadcastChannel (storage event)
+    wall = c.new_page(); wall.on("pageerror", lambda e: errors.append(str(e)))
+    wall.goto((app / "insights.html").as_uri() + f"?now={NOW}&machine=mac&cycle=0&calm=1"); wall.wait_for_selector("#view-insights .iw-card .cbody svg", timeout=20000)
+    wall2 = c.new_page(); wall2.on("pageerror", lambda e: errors.append(str(e))); wall2.add_init_script("delete window.BroadcastChannel")
+    wall2.goto((app / "insights.html").as_uri() + f"?now={NOW}&machine=mac&cycle=0&calm=1"); wall2.wait_for_selector("#view-insights .iw-card .cbody svg", timeout=20000)
+    for pgx in (wall, wall2): pgx.wait_for_function("() => !!DASH.app.state.health", timeout=10000)
+    check(wall.evaluate("!!DASH.app.state.health") and wall2.evaluate("!!DASH.app.state.health"), "L2: both wall pages are unlocked and hold the health store")
     # 6. lock: clears, writes nothing, nothing drawn, import refused
     before = (data / "health-store.json.enc").stat().st_mtime_ns
     mac.click('.mtop:has-text("File")'); mac.click('[data-act="encryption"]'); mac.wait_for_selector("[data-v='lock']"); mac.click("[data-v='lock']")
@@ -114,6 +150,11 @@ with sync_playwright() as p:
     check((data / "health-store.json.enc").stat().st_mtime_ns == before, "Lock writes nothing")
     t = do_import(mac, imp); check("saved only encrypted" in t, f"locked: import refused ({t[:70]!r})")
     check((data / "health-store.json.enc").stat().st_mtime_ns == before, "a refused import writes nothing")
+    for nm, pgx in (("BroadcastChannel", wall), ("storage-event fallback", wall2)):
+        try: pgx.wait_for_selector("#view-insights .iw-locked", timeout=6000); got = True
+        except Exception: got = False
+        check(got and pgx.evaluate("DASH.app.state.health == null") and pgx.query_selector("#view-insights .iw-card") is None, f"L2: Lock in the dashboard tab also locks the open wall page ({nm})")
+    wall.close(); wall2.close()
     # 7. unlock
     mac.click('.mtop:has-text("File")'); mac.click('[data-act="encryption"]'); mac.wait_for_selector("#vault-pass, #vaultunlock", timeout=10000)
     if mac.query_selector("#vault-pass"): mac.fill("#vault-pass", PASS); mac.click("#vault-ok")

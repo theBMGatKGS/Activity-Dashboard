@@ -62,7 +62,7 @@ t("adapter reads per-stage sleep records and never turns a missing stage into ze
   const j = { data: { metrics: [he("sleep_analysis", [{ startDate: "2026-11-27 01:00:00 -0600", endDate: "2026-11-27 05:00:00 -0600", qty: 4, value: "Asleep" }, { startDate: "2026-11-27 05:00:00 -0600", endDate: "2026-11-27 06:00:00 -0600", qty: 1, value: "Awake" }])] } };
   const d = H.fromHealthAutoExport(j).byDate["2026-11-27"]; assert.strictEqual(d.sleepH, 4); assert.strictEqual(d.deepH, null); assert.strictEqual(d.remH, null);
 });
-t("adapter warns on an empty or unsupported export", () => { assert.ok(H.fromHealthAutoExport({}).warnings.length); assert.deepStrictEqual(H.fromHealthAutoExport({ data: { metrics: [he("heart_rate", [{ date: "2026-11-27 00:00:00 -0600", Avg: 70 }])] } }).byDate, {}); });
+t("adapter warns on an empty or unsupported export", () => { assert.ok(H.fromHealthAutoExport({}).warnings.length); assert.deepStrictEqual({ ...H.fromHealthAutoExport({ data: { metrics: [he("heart_rate", [{ date: "2026-11-27 00:00:00 -0600", Avg: 70 }])] } }).byDate }, {}); });
 const NOW = "2026-11-29T20:00:00.000Z";
 t("store: an import is added, read back, and holds only numbers", () => {
   const by = H.fromHealthAutoExport(EXP).byDate, m = H.mergeDays(null, by, NOW);
@@ -160,6 +160,47 @@ t("shiftExample moves the fictional set so its last day is today", () => {
 });
 t("data and health modules are pure: no DOM, network or storage", () => {
   ["insights-data.js", "insights-health.js"].forEach(f => { const s = require("fs").readFileSync(path.join(__dirname, "../js", f), "utf8"); assert.ok(!/document\.|fetch\(|XMLHttpRequest|localStorage|indexedDB/.test(s), f); });
+});
+
+/* ---- M1 (QA 00.14.000): prototype pollution and malformed input in the health import ---- */
+const PROTO_KEYS = ["steps", "sleepH", "sleepQ", "deepH", "remH", "awakeH", "rhr", "hrv", "core", "deep", "rem", "awake", "asleep", "hasStages", "at"];
+const clean = () => PROTO_KEYS.forEach(k => delete Object.prototype[k]);
+const protoDirty = () => PROTO_KEYS.filter(k => k in Object.prototype);
+const fx = (name, rows) => ({ data: { metrics: [{ name, data: rows }] } });
+t("M1: __proto__ / constructor / prototype day keys never reach Object.prototype", () => {
+  const cases = [fx("step_count", [{ date: "__proto__", qty: 4242 }]), fx("sleep_analysis", [{ totalSleep: 7.1, sleepEnd: "__proto__", inBed: 8 }]),
+    fx("resting_heart_rate", [{ date: "constructor", qty: 55 }]), fx("heart_rate_variability", [{ date: "prototype", qty: 60 }]),
+    fx("sleep_analysis", [{ startDate: "x", endDate: "__proto__", value: "deep", qty: 1 }]), fx("__proto__", [{ date: "2026-11-20 00:00:00 -0600", qty: 1 }]),
+    fx("sleep_analysis", [{ startDate: "2026-11-20 01:00:00 -0600", endDate: "2026-11-20 07:00:00 -0600", value: "asleep", qty: 6, __proto__: { steps: 1 } }])];
+  cases.forEach(c => { const r = H.fromHealthAutoExport(c); assert.deepStrictEqual(protoDirty(), []); assert.ok(Object.keys(r.byDate).every(H.realDay)); });
+  clean();
+});
+t("M1: a polluted payload imports only the real days and leaves the store unchanged for the rest", () => {
+  const store = { schema_version: 1, updated_at: "2026-11-20T08:00:00-06:00", days: { "2026-11-19": { at: "2026-11-20T08:00:00-06:00", sleepH: 7 } } };
+  const imp = H.fromHealthAutoExport(fx("step_count", [{ date: "__proto__", qty: 123456 }, { date: "constructor", qty: 9 }, { date: "2026-11-21 00:00:00 -0600", qty: 8000 }]));
+  const res = H.mergeDays(store, imp.byDate, "2026-11-21T09:00:00-06:00");
+  assert.strictEqual(res.days, 1); assert.strictEqual(res.added, 1);
+  assert.ok(!Object.hasOwn(res.store.days["2026-11-19"], "steps")); assert.strictEqual(res.store.days["2026-11-19"].sleepH, 7);
+  assert.ok(!JSON.stringify(res.store).includes("123456")); assert.deepStrictEqual(protoDirty(), []); assert.strictEqual(({}).steps, undefined);
+});
+t("M1: inherited values are never read (cleanDay, mergeDays, mergeStores use own properties)", () => {
+  Object.prototype.steps = 777; Object.prototype.at = "2026-11-21T09:00:00-06:00";
+  try {
+    const m = H.mergeDays(null, JSON.parse('{"2026-11-20":{"sleepH":6.5}}'), "2026-11-21T09:00:00-06:00");
+    assert.ok(!Object.hasOwn(m.store.days["2026-11-20"], "steps")); assert.strictEqual(JSON.stringify(m.store).includes("777"), false);
+    const s = H.readStore({ schema_version: 1, updated_at: null, days: { "2026-11-20": { sleepH: 6 } } }); assert.deepStrictEqual(Object.keys(s.days), []);   // no own "at": dropped
+    const a = H.mergeStores(m.store, m.store); assert.ok(!Object.hasOwn(a.days["2026-11-20"], "steps"));
+  } finally { clean(); }
+});
+t("M1: the day count in the result matches what is stored", () => {
+  const imp = H.fromHealthAutoExport(fx("step_count", [{ date: "2026-11-20 00:00:00 -0600", qty: 5000 }, { date: "2026-11-21 00:00:00 -0600", qty: 99999999 }, { date: "not a date", qty: 3 }, { date: "2026-02-31 00:00:00 -0600", qty: 3 }]));
+  const res = H.mergeDays(null, imp.byDate, "2026-11-22T09:00:00-06:00"); assert.strictEqual(res.days, 1); assert.strictEqual(Object.keys(res.store.days).length, 1);
+});
+t("L1: malformed exports return warnings or skip rows and never throw", () => {
+  const bad = [null, undefined, 5, "x", [], {}, { data: null }, { data: { metrics: { length: 1 } } }, { data: { metrics: [null, 5, { name: 7 }, { name: "step_count", data: "abc" }, { name: "step_count", data: [null, 5, {}] }] } },
+    fx("sleep_analysis", [{ startDate: "x", endDate: "garbage-date-text 22:00", value: "deep", qty: 1 }]), fx("sleep_analysis", [{ startDate: "x", endDate: "2026-11-20 23:00:00 -0600", value: "deep" }]),
+    fx("sleep_analysis", [{ totalSleep: 7, sleepStart: "zzz", sleepEnd: "2026-11-20 07:00:00 -0600" }]), fx("sleep_analysis", [null, { totalSleep: 6 }])];
+  bad.forEach(b => { assert.doesNotThrow(() => H.fromHealthAutoExport(b)); const r = H.fromHealthAutoExport(b); assert.ok(Object.keys(r.byDate).every(H.realDay)); });
 });
 
 console.log(`${n - fail}/${n} insights tests passed`);
