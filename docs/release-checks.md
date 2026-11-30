@@ -8,6 +8,7 @@
 - `DASH_DENYLIST` names the hash file.  If it is unset, `run_all.sh` uses `/workspace/private/denylist/dashboard-denylist.txt` when it exists (override the default with `DASH_DENYLIST_DEFAULT`).
 - With `DASH_RELEASE=1` a missing or empty list fails the run.  Without it, the run prints a loud warning that names were not checked.
 - Matches are reported as short hash ids, never as the words.
+- T15 scans what could be committed: tracked files plus untracked files git does not ignore (so local scratch under an ignored folder is out of scope, and a force-added ignored file is still scanned).
 - There is no allow list in this repo.  A word that is ordinary text in the last published tree cannot be guarded and is left out of the list (see below); nothing else is exempt.
 - A release run also checks the list itself: it must have at least 5000 entries (`DASH_DENYLIST_MIN_ENTRIES`), be no older than 14 days (`DASH_DENYLIST_MAX_AGE_DAYS`), and be newer than every source file it was built from (the header records each source's sha256).  Otherwise the run fails with "stale or too small"; regenerate the list on the box.
 

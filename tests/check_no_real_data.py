@@ -3,7 +3,7 @@
 Checks: email addresses whose domain isn't a reserved .example domain; phone numbers; currency amounts;
 domains other than *.example and the two internal-rule domains; people outside the example allowlist in data files.
 Git-ignored files (Data/inbox-snapshot.*, Data/notebook-log.js, exports) are skipped: they never get committed."""
-import pathlib, re, sys, fnmatch, hashlib, os, subprocess
+import subprocess, pathlib, re, sys, fnmatch, hashlib, os
 
 # Hash-pinned T15 money/phone exemptions: pack-original rasters whose compressed streams match
 # money/phone by chance.  A path is exempt only when sha256(file) equals the pin; a changed byte is
@@ -71,13 +71,25 @@ def tracked_feed_leaks(ROOT):
             bad.append(f"{rel}: generated revenue feed payload")
     return bad
 
+def candidate_files(ROOT):
+    """Files that could be committed: when ROOT is itself a git work tree, the tracked files plus untracked files that are NOT ignored (so a file that git ignores,
+    such as local design scratch, is out of scope, while a force-added ignored file is still scanned).  Anywhere else (an exported tree, a temp tree) every file
+    is scanned except those matching a .gitignore pattern."""
+    try:
+        top = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+        if top and pathlib.Path(top).resolve() == ROOT:
+            out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, check=True).stdout.decode("utf-8", "surrogateescape")
+            return [ROOT / r for r in sorted(set(x for x in out.split("\0") if x))]
+    except (OSError, subprocess.CalledProcessError): pass
+    gi = ROOT / ".gitignore"; ignore = [l.strip() for l in gi.read_text().splitlines() if l.strip() and not l.startswith("#")] if gi.exists() else []
+    return [f for f in sorted(ROOT.rglob("*")) if not any(fnmatch.fnmatch(f.relative_to(ROOT).as_posix(), g) for g in ignore)]
+
 def scan(ROOT):
     ROOT = pathlib.Path(ROOT).resolve()
-    gi = ROOT / ".gitignore"; ignore = [l.strip() for l in gi.read_text().splitlines() if l.strip() and not l.startswith("#")] if gi.exists() else []
     bad = []
-    for f in sorted(ROOT.rglob("*")):
+    for f in candidate_files(ROOT):
         rel = f.relative_to(ROOT).as_posix()
-        if not f.is_file() or f.suffix not in TEXT or any(fnmatch.fnmatch(rel, g) for g in ignore) or rel.startswith(".git/"): continue
+        if not f.is_file() or f.suffix not in TEXT or rel.startswith(".git/"): continue
         if rel == "tests/check_no_real_data.py": continue
         t = f.read_bytes().decode("latin-1") if f.suffix in (".png", ".woff2") else f.read_text(errors="ignore")
         for w in sorted(denied(t, f.suffix in BINARY)): bad.append(f"{rel}: denylisted form id {w}")

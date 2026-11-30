@@ -21,4 +21,19 @@ try:
         check(any(b.startswith(n + ": denylisted form id") for b in bad), f"T15 flags a fictional term in {n}")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
+# In a git work tree T15 scans what could be committed: tracked files and untracked files that are not ignored.  Ignored scratch is out of scope; a force-added ignored file is scanned.
+import subprocess
+g = pathlib.Path(tempfile.mkdtemp(prefix="t15-git-"))
+try:
+    run = lambda *a: subprocess.run(["git", "-C", str(g), *a], capture_output=True, check=True)
+    run("init", "-q"); (g / ".gitignore").write_text("scratch/\nignored.txt\n"); (g / "scratch").mkdir()
+    (g / "scratch" / "n.md").write_text("zorblax\n"); (g / "ignored.txt").write_text("zorblax\n"); (g / "forced.log.txt").write_text("fine\n")
+    (g / "new.md").write_text("zorblax\n"); (g / "ok.md").write_text("nothing here\n")
+    bad = t15.scan(g)
+    check(any(b.startswith("new.md:") for b in bad), "git tree: an untracked, not-ignored file is scanned")
+    check(not any(b.startswith(("scratch/", "ignored.txt")) for b in bad), "git tree: ignored files are out of scope")
+    run("add", "-f", "ignored.txt"); bad = t15.scan(g)
+    check(any(b.startswith("ignored.txt:") for b in bad), "git tree: a force-added ignored file is scanned")
+finally:
+    shutil.rmtree(g, ignore_errors=True)
 print("t15_filetypes:", "PASS" if not failed else f"FAIL ({failed})"); raise SystemExit(1 if failed else 0)
