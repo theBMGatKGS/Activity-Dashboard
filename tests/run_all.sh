@@ -34,6 +34,7 @@ node --check tools/encrypt_file.js
 python3 "$HERE/test_denylist_match.py"
 python3 "$HERE/check_no_real_data.py" "$ROOT"
 python3 "$HERE/t15_image_exempt.py"
+python3 "$HERE/t15_filetypes.py"
 python3 "$HERE/test_make_log_js.py"
 python3 "$HERE/test_make_revenue_js.py"
 python3 "$HERE/t11_offline.py"

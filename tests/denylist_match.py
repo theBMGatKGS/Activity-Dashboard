@@ -9,7 +9,8 @@ normalize(text) -> a list of text variants.  Each variant is NFKC-folded, with z
 (twice), look-alike Cyrillic and Greek letters mapped to Latin, diacritics folded, apostrophes dropped, camelCase split and case-folded.
 A second variant has HTML tags removed first, so "te<b></b>rm" is seen as "term".  Letters only: digits and punctuation separate tokens, so
 "term2", "term_inc" and "T.e.r.m" are seen as "term", "term inc" and "term".  Runs of 3+ single letters are joined ("t e r m" -> "term")."""
-import hashlib, html, re, unicodedata
+import datetime, hashlib, html, os, re, time, unicodedata
+from urllib.parse import unquote
 
 ZW = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]")
 TAGS = re.compile(r"<[^>]{0,200}>")
@@ -27,7 +28,33 @@ LETTERS = re.compile(r"[a-z]+")
 MAXTOK = 120          # text tokens longer than this (base64, minified code) are only matched whole, never searched for substrings
 MIN_SUB = 7           # shortest form that is also matched inside a longer token
 
-def _fold(t, camel=True):
+ESC_U = re.compile(r"\\u\{([0-9a-fA-F]{1,6})\}|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|\\([0-7]{3})")
+def _unescape(t):
+    """JavaScript / Python style escapes (\\u0061, \\u{61}, \\x61) and URL percent-encoding, each decoded twice ("%2574" -> "%74" -> "t")."""
+    def esc(m):
+        try:
+            if m.group(4): return chr(int(m.group(4), 8))
+            return chr(int(m.group(1) or m.group(2) or m.group(3), 16))
+        except (ValueError, OverflowError): return m.group(0)
+    for _ in range(2):
+        if "\\" in t: t = ESC_U.sub(esc, t)
+        if "%" in t: t = unquote(t, errors="replace")
+    return t
+
+LEET = {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", "$": "s"}
+LEET_RUN = re.compile(r"[a-z0-9@$]{3,40}")
+HEXISH = re.compile(r"[0-9a-f]{12,}")
+def _leet(t, one):
+    """Leetspeak: inside a word-like run that has both letters and digits or @/$, map 0 o, 1 i (or l), 3 e, 4 a, 5 s, 7 t, 8 b, @ a, $ s.  Long hex-looking runs are left alone."""
+    tab = dict(LEET); tab["1"] = one
+    def sub(m):
+        r = m.group(0)
+        if HEXISH.fullmatch(r) or not any(c.isalpha() for c in r) or not any(c in tab for c in r): return r
+        return "".join(tab.get(c, c) for c in r)
+    return LEET_RUN.sub(sub, t)
+
+def _fold(t, camel=True, leet=None):
+    t = _unescape(t)
     t = unicodedata.normalize("NFKC", t)
     t = ZW.sub("", t)
     t = html.unescape(html.unescape(t))
@@ -36,11 +63,12 @@ def _fold(t, camel=True):
     t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
     t = APOS.sub("", t)
     if camel: t = CAMEL.sub(" ", t)
-    return t.casefold()
+    t = t.casefold()
+    return _leet(t, leet) if leet else t
 
-def tokens(text, camel=True):
-    """Letter tokens of one folded text, with runs of 3+ single letters joined."""
-    toks = LETTERS.findall(_fold(text, camel)); out = []; i = 0
+def tokens(text, camel=True, leet=None):
+    """Letter tokens of one folded text, with runs of 3+ single letters joined.  leet="i" or "l" also reads digits and @/$ as letters."""
+    toks = LETTERS.findall(_fold(text, camel, leet)); out = []; i = 0
     while i < len(toks):
         j = i
         while j < len(toks) and len(toks[j]) == 1: j += 1
@@ -51,6 +79,7 @@ def tokens(text, camel=True):
 def variants(text):
     """Token lists for the text as written, with camelCase kept whole (ONeil), and with tags removed."""
     vs = [tokens(text), tokens(text, False)]
+    if any(c in text for c in "0134578@$"): vs += [tokens(text, True, "i"), tokens(text, True, "l")]   # leetspeak readings
     if "<" in text:
         s = TAGS.sub("", text); vs += [tokens(s), tokens(s, False)]
     return vs
@@ -99,6 +128,35 @@ def load(path):
         elif ln.startswith("e:"): edge.add(ln[2:])
         elif re.fullmatch(r"[0-9a-f]{16}", ln): ex.add(ln)
     return ex, sub, edge, lens
+
+def freshness(path, now=None, max_age_days=None, min_entries=None):
+    """Problems (a list of short messages, empty when fine) that make a hash file untrustworthy for a release:
+    too few entries, no build date, older than DASH_DENYLIST_MAX_AGE_DAYS (default 14), or built from a source file that has changed since.
+    The generator writes `# built <ISO time>` and one `# source <sha256> <path>` line per source; this reads them and re-hashes the sources that still exist.
+    Holds no names; only paths and digests."""
+    max_age_days = float(os.environ.get("DASH_DENYLIST_MAX_AGE_DAYS", 14)) if max_age_days is None else max_age_days
+    min_entries = int(os.environ.get("DASH_DENYLIST_MIN_ENTRIES", 5000)) if min_entries is None else min_entries
+    now = time.time() if now is None else now
+    try: lines = open(path, encoding="utf-8").read().split("\n")
+    except (OSError, TypeError): return ["list is not readable"]
+    out = []; built = None; entries = 0
+    for ln in lines:
+        ln = ln.strip()
+        if ln.startswith("# built "):
+            try: built = datetime.datetime.fromisoformat(ln[8:].strip()).timestamp()
+            except ValueError: built = None
+        elif ln.startswith("# source "):
+            parts = ln[9:].split(" ", 1)
+            if len(parts) == 2 and os.path.exists(parts[1]):
+                h = hashlib.sha256(open(parts[1], "rb").read()).hexdigest()
+                if h != parts[0]: out.append("a source it was built from has changed since (" + os.path.basename(parts[1]) + ")")
+        elif ln and not ln.startswith("#"): entries += 1
+    if entries < min_entries: out.append(f"only {entries} entries (a real list has at least {min_entries})")
+    if built is None:
+        built = os.path.getmtime(path); out.append("no build date in the list header (using the file time)")
+    age = (now - built) / 86400
+    if age > max_age_days: out.append(f"built {age:.0f} days ago (limit {max_age_days:g})")
+    return out
 
 class Matcher:
     def __init__(self, path=None, exact=None, sub=None, edge=None, lens=None):

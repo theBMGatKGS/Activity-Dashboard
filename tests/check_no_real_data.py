@@ -23,7 +23,7 @@ PHONE = re.compile(r"(?<![\d.])(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!
 MONEY = re.compile(r"(?:[$€£]\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|EUR|GBP)\b)")
 DOMAIN = re.compile(r"\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|us|uk|de)\b", re.I)
 PERSON = re.compile(r'"person":\s*"([^"]+)"')
-TEXT = {".png", ".woff2", ".js", ".json", ".md", ".html", ".css", ".py", ".sh", ".txt", ".csv", ".svg", ".webmanifest", ""}   # 00.14.000: .svg and .webmanifest are scanned too
+TEXT = {".png", ".woff2", ".js", ".json", ".md", ".html", ".css", ".py", ".sh", ".txt", ".csv", ".svg", ".webmanifest", ".xml", ".yml", ".yaml", ".mjs", ".cjs", ".ts", ".map", ".jsonl", ".htm", ".toml", ".ini", ""}   # 00.14.000: every text-like type is scanned; "" covers .gitignore and extensionless files
 # Private denylist (00.14.000): DASH_DENYLIST names a hashed list kept OUTSIDE the repo (format and normalisation: tests/denylist_match.py).
 # With DASH_RELEASE=1 a missing or empty list is a failure; otherwise it is a loud warning.  Matches are reported as short ids, never as the words.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -109,5 +109,9 @@ if __name__ == "__main__":
         msg = "no private denylist loaded (set DASH_DENYLIST to the hashed list kept outside the repo)"
         if os.environ.get("DASH_RELEASE") == "1": bad.append(msg + ": a release run requires it")
         else: print("WARNING: " + msg + "; names are NOT being checked")
+    if MATCHER and _dl:
+        for pr in denylist_match.freshness(_dl):
+            if os.environ.get("DASH_RELEASE") == "1": bad.append("private denylist is stale or too small: " + pr + " (regenerate it on the box)")
+            else: print("WARNING: private denylist: " + pr)
     for b in bad: print("FAIL", b)
     print("T15 no-real-data:", "PASS" if not bad else f"FAIL ({len(bad)})"); raise SystemExit(1 if bad else 0)
