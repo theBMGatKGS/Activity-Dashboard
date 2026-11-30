@@ -1,0 +1,143 @@
+"""Normalising matcher for the private denylist (00.14.000).  This module holds no terms: the list is a file of hashes that lives outside the repo.
+
+File format (dash-denylist/2), one entry per line; lines starting with # are comments:
+    <16 hex>      exact form: sha256(form)[:16] of a normalised token or of 2-3 tokens joined by one space, or of the same tokens run together
+    s:<16 hex>    substring form: a normalised form of 7+ letters that is also matched inside longer text tokens ("termcorp" contains "term...")
+An old file with one bare hash per line (sha256(lowercase token)[:16]) still loads and still matches whole tokens.
+
+normalize(text) -> a list of text variants.  Each variant is NFKC-folded, with zero-width and bidi characters removed, HTML entities decoded
+(twice), look-alike Cyrillic and Greek letters mapped to Latin, diacritics folded, apostrophes dropped, camelCase split and case-folded.
+A second variant has HTML tags removed first, so "te<b></b>rm" is seen as "term".  Letters only: digits and punctuation separate tokens, so
+"term2", "term_inc" and "T.e.r.m" are seen as "term", "term inc" and "term".  Runs of 3+ single letters are joined ("t e r m" -> "term")."""
+import hashlib, html, re, unicodedata
+
+ZW = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]")
+TAGS = re.compile(r"<[^>]{0,200}>")
+APOS = re.compile("['\u2018\u2019\u201b\u02bc\u02b9`\u00b4]")
+CAMEL = re.compile(r"(?<=[a-z\u00df-\u00ff])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+LOOK = {  # Cyrillic and Greek look-alikes -> Latin (after NFKC); lowercase and uppercase
+    "а": "a", "в": "b", "е": "e", "ё": "e", "з": "3", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c", "т": "t", "у": "y", "х": "x", "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "һ": "h", "ԁ": "d", "ԛ": "q", "ԝ": "w",
+    "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "С": "C", "Т": "T", "У": "Y", "Х": "X", "І": "I", "Ј": "J", "Ѕ": "S",
+    "α": "a", "β": "b", "γ": "y", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "ω": "w",
+    "Α": "A", "Β": "B", "Ε": "E", "Ζ": "Z", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O", "Ρ": "P", "Τ": "T", "Υ": "Y", "Χ": "X",
+    "ß": "ss", "ø": "o", "Ø": "O", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "đ": "d", "Đ": "D", "ł": "l", "Ł": "L", "ı": "i", "ð": "d", "þ": "th",
+}
+LOOK_RE = re.compile("[" + "".join(re.escape(k) for k in LOOK) + "]")
+LETTERS = re.compile(r"[a-z]+")
+MAXTOK = 120          # text tokens longer than this (base64, minified code) are only matched whole, never searched for substrings
+MIN_SUB = 7           # shortest form that is also matched inside a longer token
+
+def _fold(t, camel=True):
+    t = unicodedata.normalize("NFKC", t)
+    t = ZW.sub("", t)
+    t = html.unescape(html.unescape(t))
+    t = ZW.sub("", unicodedata.normalize("NFKC", t))
+    t = LOOK_RE.sub(lambda m: LOOK[m.group(0)], t)
+    t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
+    t = APOS.sub("", t)
+    if camel: t = CAMEL.sub(" ", t)
+    return t.casefold()
+
+def tokens(text, camel=True):
+    """Letter tokens of one folded text, with runs of 3+ single letters joined."""
+    toks = LETTERS.findall(_fold(text, camel)); out = []; i = 0
+    while i < len(toks):
+        j = i
+        while j < len(toks) and len(toks[j]) == 1: j += 1
+        if j - i >= 3: out.append("".join(toks[i:j])); i = j
+        else: out.append(toks[i]); i += 1
+    return out
+
+def variants(text):
+    """Token lists for the text as written, with camelCase kept whole (ONeil), and with tags removed."""
+    vs = [tokens(text), tokens(text, False)]
+    if "<" in text:
+        s = TAGS.sub("", text); vs += [tokens(s), tokens(s, False)]
+    return vs
+
+def hid(form): return hashlib.sha256(form.encode()).hexdigest()[:16]
+
+def forms_of(term, common=frozenset()):
+    """All hashed forms for one real term (used only by the private generator).  `common` = tokens too ordinary to be a form on their own.
+    Returns (exact forms, substring forms)."""
+    exact, sub = set(), set()
+    for ts in {tuple(tokens(term)[:6]), tuple(tokens(term, False)[:6])}: _forms(list(ts), common, exact, sub)
+    return exact, sub
+
+def edge_forms(exact):
+    """Single-token forms of 5-6 letters are also matched at the start or end of a longer text token ("termcorp")."""
+    return {f for f in exact if " " not in f and 5 <= len(f) <= 6}
+
+def _forms(ts, common, exact, sub):
+    if not ts: return
+    def add(w):
+        spaced, joined = " ".join(w), "".join(w)
+        exact.add(spaced); exact.add(joined)
+        if len(joined) >= MIN_SUB: sub.add(joined)
+    if len(ts) == 1:
+        if len(ts[0]) >= 4 and ts[0] not in common: add(ts)
+        return
+    add(ts)                                                           # the whole name, spaced and run together
+    for n in (1, 2, 3):
+        for i in range(0, len(ts) - n + 1):
+            w = ts[i:i + n]
+            if n == len(ts): continue
+            if n == 1:
+                if len(w[0]) >= 4 and w[0] not in common: add(w)
+            elif any(x not in common and len(x) >= 4 for x in w) and len("".join(w)) >= 6: add(w)
+
+def load(path):
+    """-> (exact set, substring set, edge set, substring lengths) from a hash file; empty sets for a missing path."""
+    ex, sub, edge, lens = set(), set(), set(), set()
+    try: lines = open(path, encoding="utf-8").read().split("\n")
+    except (OSError, TypeError): return ex, sub, edge, lens
+    for ln in lines:
+        ln = ln.strip()
+        if ln.startswith("# lens "): lens = {int(x) for x in ln[7:].replace(",", " ").split()}
+        elif not ln or ln.startswith("#"): continue
+        elif ln.startswith("s:"): sub.add(ln[2:])
+        elif ln.startswith("e:"): edge.add(ln[2:])
+        elif re.fullmatch(r"[0-9a-f]{16}", ln): ex.add(ln)
+    return ex, sub, edge, lens
+
+class Matcher:
+    def __init__(self, path=None, exact=None, sub=None, edge=None, lens=None):
+        if path is not None: self.exact, self.sub, self.edge, self.lens = load(path)
+        else: self.exact, self.sub, self.edge, self.lens = set(exact or ()), set(sub or ()), set(edge or ()), set(lens or ())
+        self._memo = {}
+    def __bool__(self): return bool(self.exact or self.sub or self.edge)
+    def _token(self, t, substrings):
+        key = (t, substrings); r = self._memo.get(key)
+        if r is not None: return r
+        found = set(); n = len(t)
+        if n >= 4 and hid(t) in self.exact: found.add(hid(t)[:8])
+        if substrings and n <= MAXTOK:
+            if n > 5 and self.edge:
+                for L in (5, 6):
+                    if n > L:
+                        for h in (hid(t[:L]), hid(t[-L:])):
+                            if h in self.edge: found.add(h[:8])
+            if self.sub:
+                for L in self.lens:
+                    if L <= n:
+                        for s in range(0, n - L + 1):
+                            h = hid(t[s:s + L])
+                            if h in self.sub: found.add(h[:8])
+        r = frozenset(found)
+        if len(self._memo) < 200000: self._memo[key] = r
+        return r
+    def hits(self, text, substrings=True):
+        """Set of short ids (hash prefixes) for every denied form found in text.  Never returns the matched words."""
+        found = set()
+        if not self: return found
+        toks, wins = set(), set()
+        for tl in variants(text):
+            toks.update(tl)
+            for i in range(len(tl) - 1):
+                wins.add(tl[i] + " " + tl[i + 1])
+                if i + 2 < len(tl): wins.add(tl[i] + " " + tl[i + 1] + " " + tl[i + 2])
+        for t in toks: found |= self._token(t, substrings)
+        for w in wins:
+            h = hid(w)
+            if h in self.exact: found.add(h[:8])
+        return found

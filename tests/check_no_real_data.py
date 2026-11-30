@@ -23,19 +23,24 @@ PHONE = re.compile(r"(?<![\d.])(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!
 MONEY = re.compile(r"(?:[$€£]\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|EUR|GBP)\b)")
 DOMAIN = re.compile(r"\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|us|uk|de)\b", re.I)
 PERSON = re.compile(r'"person":\s*"([^"]+)"')
-TEXT = {".png", ".woff2", ".js", ".json", ".md", ".html", ".css", ".py", ".sh", ".txt", ".csv", ""}
-# Optional private denylist: set DASH_DENYLIST to a file kept OUTSIDE the repo, one sha256(term.lower())[:16] per line.
+TEXT = {".png", ".woff2", ".js", ".json", ".md", ".html", ".css", ".py", ".sh", ".txt", ".csv", ".svg", ".webmanifest", ""}   # 00.14.000: .svg and .webmanifest are scanned too
+# Private denylist (00.14.000): DASH_DENYLIST names a hashed list kept OUTSIDE the repo (format and normalisation: tests/denylist_match.py).
+# With DASH_RELEASE=1 a missing or empty list is a failure; otherwise it is a loud warning.  Matches are reported as short ids, never as the words.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import denylist_match
 _dl = os.environ.get("DASH_DENYLIST")
-DENY = set(open(_dl).read().split()) if _dl and os.path.exists(_dl) else set()
-TOKEN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-def denied(text):
-    hits = set()
-    for m in TOKEN.finditer(text.lower()):
-        tok = m.group(0)
-        for part in {tok, *tok.split("-")}:
-            if hashlib.sha256(part.encode()).hexdigest()[:16] in DENY: hits.add(part)
-    return hits
-
+MATCHER = denylist_match.Matcher(_dl) if _dl and os.path.exists(_dl) else denylist_match.Matcher(exact=())
+BINARY = {".png", ".woff2"}
+def denied(text, binary=False):
+    """Set of short ids of denied forms in text.  Binary files are only searched for whole 6+ letter tokens."""
+    if not MATCHER: return set()
+    if binary: return _binary_hits(text)
+    return MATCHER.hits(text)
+def _binary_hits(text):
+    found = set()
+    for tok in set(denylist_match.LETTERS.findall(text.lower())):
+        if len(tok) >= 6 and denylist_match.hid(tok) in MATCHER.exact: found.add(denylist_match.hid(tok)[:8])   # random bytes: whole 6+ letter tokens only
+    return found
 
 # 00.13.001 L3: a force-added Data/ file or a generated revenue feed would slip past the
 # MONEY rule (bare integers, no currency symbol) and past the gitignore skip.
@@ -75,7 +80,7 @@ def scan(ROOT):
         if not f.is_file() or f.suffix not in TEXT or any(fnmatch.fnmatch(rel, g) for g in ignore) or rel.startswith(".git/"): continue
         if rel == "tests/check_no_real_data.py": continue
         t = f.read_bytes().decode("latin-1") if f.suffix in (".png", ".woff2") else f.read_text(errors="ignore")
-        for w in sorted(denied(t)): bad.append(f"{rel}: denylisted term {w}")
+        for w in sorted(denied(t, f.suffix in BINARY)): bad.append(f"{rel}: denylisted form id {w}")
         for m in EMAIL.finditer(t):
             if not m.group(1).lower().endswith(".example"): bad.append(f"{rel}: email {m.group(0)}")
         noisy = f.suffix == ".woff2"   # compressed font bytes: money/phone patterns match random bytes, so only denylist, email and domain checks apply
@@ -91,7 +96,7 @@ def scan(ROOT):
         for m in DOMAIN.finditer(t):
             d = m.group(0).lower()
             if m.start() > 0 and t[m.start() - 1] == ".": continue  # a suffix hint such as ".co.uk" in the rules list
-            if d not in ALLOWED_DOMAINS and not d.endswith(".example") and not re.match(r"^(superdesign\.dev|github\.com|api\.github\.com|scripts\.sil\.org|teams\.microsoft\.com|maps\.apple\.com|schemas\.openxmlformats\.org)$", d): bad.append(f"{rel}: domain {d}")
+            if d not in ALLOWED_DOMAINS and not d.endswith(".example") and not re.match(r"^(superdesign\.dev|github\.com|api\.github\.com|scripts\.sil\.org|teams\.microsoft\.com|maps\.apple\.com|schemas\.openxmlformats\.org|www\.w3\.org)$", d): bad.append(f"{rel}: domain {d}")
         if rel.startswith(("Data/", "examples/")) or rel.endswith(".json"):
             for m in PERSON.finditer(t):
                 if m.group(1) not in PEOPLE and m.group(1) != "Me": bad.append(f"{rel}: person not in example allowlist: {m.group(1)}")
@@ -100,5 +105,9 @@ def scan(ROOT):
 if __name__ == "__main__":
     ROOT = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[1]
     bad = scan(ROOT) + tracked_feed_leaks(ROOT)
+    if not MATCHER:
+        msg = "no private denylist loaded (set DASH_DENYLIST to the hashed list kept outside the repo)"
+        if os.environ.get("DASH_RELEASE") == "1": bad.append(msg + ": a release run requires it")
+        else: print("WARNING: " + msg + "; names are NOT being checked")
     for b in bad: print("FAIL", b)
     print("T15 no-real-data:", "PASS" if not bad else f"FAIL ({len(bad)})"); raise SystemExit(1 if bad else 0)

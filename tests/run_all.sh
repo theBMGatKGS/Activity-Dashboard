@@ -3,6 +3,16 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"; ROOT="$(dirname "$HERE")"
 cd "$ROOT"
+# 00.14.000 (M3): the private denylist (hashes only, kept OUTSIDE the repo) is used whenever it is present.  DASH_DENYLIST overrides the location.
+# A release run (DASH_RELEASE=1) fails when no list is found; any other run prints a loud warning because names are then NOT being checked.
+PRIVATE_DENYLIST="${DASH_DENYLIST_DEFAULT:-/workspace/private/denylist/dashboard-denylist.txt}"
+if [ -z "${DASH_DENYLIST:-}" ] && [ -s "$PRIVATE_DENYLIST" ]; then export DASH_DENYLIST="$PRIVATE_DENYLIST"; fi
+if [ -z "${DASH_DENYLIST:-}" ] || [ ! -s "${DASH_DENYLIST}" ]; then
+  if [ "${DASH_RELEASE:-}" = "1" ]; then echo "FAIL: DASH_RELEASE=1 needs the private denylist (set DASH_DENYLIST or create $PRIVATE_DENYLIST)." >&2; exit 1; fi
+  echo "WARNING: no private denylist found; real names are NOT being checked.  Release runs must set DASH_RELEASE=1 with the list present." >&2
+else
+  echo "private denylist: enforced ($(wc -l < "$DASH_DENYLIST") lines)"
+fi
 node --check js/frame.js && node --check js/hub.js && node --check js/vault.js && node --check sw.js && node --check js/rules.js && node --check js/accounts.js && node --check js/events.js && node --check js/usage.js && node --check js/timelog.js && node --check js/agenda.js && node --check js/mreport.js && node --check js/notebook.js && node --check js/samdrawer.js && node --check js/nbinbox.js && node --check examples/example-sam-accounts.js && node --check examples/example-events.js && node --check js/sync.js && node --check js/db.js && node --check js/app.js && node --check js/kanban.js && node --check js/kanban-app.js && node --check js/kanban-boot.js && node --check js/revenue.js && node --check tools/has_money.js && node --check js/insights-util.js && node --check js/insights-palette.js && node --check js/insights-health.js && node --check js/insights-data.js && node --check js/insights-sphere.js && node --check js/insights.js && node --check js/insights-boot.js && node --check examples/example-insights.js
 node "$HERE/rules.test.js"
 node "$HERE/accounts.test.js"
@@ -21,6 +31,7 @@ node "$HERE/kanban.test.js"
 node "$HERE/revenue.test.js"
 node "$HERE/insights.test.js"
 node --check tools/encrypt_file.js
+python3 "$HERE/test_denylist_match.py"
 python3 "$HERE/check_no_real_data.py" "$ROOT"
 python3 "$HERE/t15_image_exempt.py"
 python3 "$HERE/test_make_log_js.py"

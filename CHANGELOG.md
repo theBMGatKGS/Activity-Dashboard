@@ -9,6 +9,11 @@
 - Lockup (portrait circle and THE BMG wordmark, WWBD navy colorway) appears only in the Insights band; the header badge stays.  The portrait SVG is titled "Illustrated portrait".
 - Status palette is Insights-only (bright green, green, yellow, orange, red with ★ ● ■ ▲ ◆).  Defaults ship as is; recalibrate after about a week of real data.  Restyling Kanban and Daily Focus to match is queued.
 - Demo-only controls from the sandbox (Simulate, Auto-updates) were removed; the wall refreshes from real data.
+- QA fixes (same revision, 00.14.000_261129):
+  - Health import: a row dated `__proto__`, `constructor` or `prototype` can no longer change `Object.prototype` (null-prototype maps, a real-day check before a row exists, own-property reads).  The import count is accurate, and a malformed file is skipped with a notice instead of throwing.
+  - Names and labels (sphere tooltip, Travel card, log note) are escaped through one shared helper, `js/insights-util.js`.
+  - Lock now reaches other open tabs and wall pages (BroadcastChannel, with a `storage` event fallback), and the locked sync path clears the health store.
+  - Release checks: T15 uses a normalising matcher for the private denylist (look-alike letters, zero-width characters, entities, run-together and multi-word names), scans `.svg` and `.webmanifest`, and `DASH_RELEASE=1` fails when the list is missing.  See `docs/release-checks.md`.
 - Docs: `docs/INSIGHTS.md`, in-app Help and revision log.  Tests: `insights.test.js`, T46 (tab, wall page, layout, Calm, reduced motion), T47 (encrypted health import), `insights_colorcheck.py`.
 
 ## 00.13.004_261127 (Nov 27 2026)
