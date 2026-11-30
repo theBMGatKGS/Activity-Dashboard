@@ -21,3 +21,9 @@ dash-kanban-*.json
 # Revenue potential feed (plain or encrypted) must never be committed, including a copy at the repo root.
 # *.enc already covers revenue-potential.js.enc anywhere.
 revenue-potential.js
+
+# 00.14.000 health exports (Health Auto Export) never go into git; the store is health-store.json.enc (covered by *.enc)
+health-*.json
+health-export*
+HealthAutoExport*
+!tests/fixtures/example-health-export.json

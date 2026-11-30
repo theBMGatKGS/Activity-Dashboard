@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.13.004_261127";
+  const REV = "00.14.000_261129";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -20,10 +20,11 @@
   const LABEL = { overdue: "Overdue", dueToday: "Due Today", thisWeek: "This Week", iOwe: "I Owe", owedToMe: "Owed to Me", goingCold: "Going Cold",
     followUps: "Follow-ups", waitingOn: "Waiting on", accountTouches: "Account touches", travel: "Travel" };
   // 00.05: Daily Focus is always the home view (Q9); ?view= opens another tab (deep links, tests).
-  const VIEWS = ["focus", "dashboard", "workload", "projects", "kanban", "accounts", "calendar", "agenda", "events", "print", "manager"];
-  const STANDALONE = qp.get("standalone") === "1";
+  const VIEWS = ["focus", "dashboard", "workload", "projects", "kanban", "insights", "accounts", "calendar", "agenda", "events", "print", "manager"];
+  const STANDALONE_ANY = qp.get("standalone") === "1", STANDALONE_INS = STANDALONE_ANY && qp.get("view") === "insights", STANDALONE = STANDALONE_ANY && !STANDALONE_INS;   // 00.14.000: insights.html shares the page; STANDALONE stays the Kanban board
   if (STANDALONE) document.documentElement.classList.add("kb-standalone");
-  const S = { snap: null, today: R.ymd(NOW), filter: null, open: {}, collapsed: {}, entries: [], removedCal: [], history: [], rules: R.DEFAULT_RULES, view: STANDALONE ? "kanban" : (VIEWS.includes(qp.get("view")) ? qp.get("view") : "focus"), wkOffset: 0, trends: false,
+  if (STANDALONE_INS) document.documentElement.classList.add("iw-standalone");
+  const S = { snap: null, today: R.ymd(NOW), filter: null, open: {}, collapsed: {}, entries: [], removedCal: [], history: [], rules: R.DEFAULT_RULES, view: STANDALONE ? "kanban" : STANDALONE_INS ? "insights" : (VIEWS.includes(qp.get("view")) ? qp.get("view") : "focus"), wkOffset: 0, trends: false,
     flags: {}, focusExp: new Set(), laterOpen: false, noDateOpen: false, focusAnimated: false };
   // "now" for Snooze: the ?now= test clock if given, else the real clock.
   const nowDate = () => qp.get("now") ? new Date(NOW.getTime()) : new Date();
@@ -75,6 +76,7 @@
     const m = String(text).match(/window\.DASH_REVENUE_POTENTIAL\s*=\s*([\s\S]*?);?\s*$/);
     return JSON.parse(m ? m[1] : text);
   }
+  function clearHealth() { S.health = null; S.hLoaded = false; S.hDirty = false; S._insKey = null; if (S._ins) { S._ins.destroy(); S._ins = null; } }   // 00.14.000: lock drops the decrypted health numbers and the drawn wall
   function clearRevenue() {
     if (DASH.revenue) DASH.revenue.reset();
     try { delete window.DASH_REVENUE_POTENTIAL; } catch (e) { window.DASH_REVENUE_POTENTIAL = undefined; }
@@ -420,11 +422,11 @@
   const isSnapName = n => SNAP_NAMES.includes(n) || /^inbox-snapshot(?:[^a-z0-9][^/]*)?\.jso?n?$/i.test(n);
   const isLogName = n => LOG_NAMES.includes(n) || /^notebook-log(?:[^a-z0-9][^/]*)?\.js$/i.test(n);
   const CAL_NAME = "calendar-snapshot.json", TRIPS_NAME = "trips.json", PROJ_NAME = "projects.json", STORE_NAME = "projects-store.json", ACC_NAME = "accounts-store.json", CONTACTS_NAME = "contacts.json", EVENTS_NAME = "events-store.json", LINKS_NAME = "links.json";   // 00.09.000: account plans + contacts, encrypted only   // 00.07.000: optional Planner export feed + the Projects store (source of truth), both encrypted only
-  const FEED_READ = { calendar: raw => R.readCalendar(raw), trips: raw => R.readTrips(raw), projects: raw => R.readProjects(raw), projstore: raw => R.readStore(raw), accstore: raw => A.readAccStore(raw), contacts: raw => A.readContacts(raw), events: raw => E.readEventsStore(raw), links: raw => E.readLinksStore(raw), timestore: raw => TL.readStore(raw), reports: raw => TM.readStore(raw) };
+  const FEED_READ = { calendar: raw => R.readCalendar(raw), trips: raw => R.readTrips(raw), projects: raw => R.readProjects(raw), projstore: raw => R.readStore(raw), accstore: raw => A.readAccStore(raw), contacts: raw => A.readContacts(raw), events: raw => E.readEventsStore(raw), links: raw => E.readLinksStore(raw), timestore: raw => TL.readStore(raw), reports: raw => TM.readStore(raw), health: raw => DASH.ihealth.readStore(raw) };
   const stampOf = raw => raw.generated_at || raw.updated_at;
     // 00.06.000: calendar / travel assistants feeds (encrypted only)
   const REV_NAME = "revenue-potential.js";
-  const purposeOf = n => n === "time-store.json" ? "timestore" : n === "reports-store.json" ? "reports" : R2.isTimeFile(n) ? "time" : n === CAL_NAME ? "calendar" : n === TRIPS_NAME ? "trips" : n === PROJ_NAME ? "projects" : n === STORE_NAME ? "projstore" : n === ACC_NAME ? "accstore" : n === CONTACTS_NAME ? "contacts" : n === EVENTS_NAME ? "events" : n === LINKS_NAME ? "links" : n === REV_NAME ? "revenue" : isSnapName(n) ? "snapshot" : isLogName(n) ? "log" : null;
+  const purposeOf = n => n === "health-store.json" ? "health" : n === "time-store.json" ? "timestore" : n === "reports-store.json" ? "reports" : R2.isTimeFile(n) ? "time" : n === CAL_NAME ? "calendar" : n === TRIPS_NAME ? "trips" : n === PROJ_NAME ? "projects" : n === STORE_NAME ? "projstore" : n === ACC_NAME ? "accstore" : n === CONTACTS_NAME ? "contacts" : n === EVENTS_NAME ? "events" : n === LINKS_NAME ? "links" : n === REV_NAME ? "revenue" : isSnapName(n) ? "snapshot" : isLogName(n) ? "log" : null;
   async function writeText(name, text) {
     const fh = await S.dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();            // Chromium writes to a temporary swap file; close() swaps it in (atomic)
@@ -469,7 +471,7 @@
     if (!S.vault.kr || S.vault.key) return true;
     try { const rem = await DB.get("vaultKey"); if (rem && rem.keyId === S.vault.kr.keyId && rem.key) { S.vault.key = rem.key; S.vault.remembered = true; await activateCache(); return true; } } catch (e) { /* not remembered */ }
     const key = await unlockDialog();
-    if (!key) { DB.setCipher(null); S.vault.locked = true; clearRevenue(); banner("🔒 The Data folder is encrypted and locked. Nothing is read from or written to it until you unlock (File → Encryption…).", true); return false; }
+    if (!key) { DB.setCipher(null); S.vault.locked = true; clearRevenue(); clearHealth(); banner("🔒 The Data folder is encrypted and locked. Nothing is read from or written to it until you unlock (File → Encryption…).", true); return false; }
     S.vault.key = key; S.vault.locked = false; await activateCache(); return true;
   }
   // 00.03.002: after the older build's cache was copied (and, for an encrypted folder, encrypted) and every value reads back the same,
@@ -672,7 +674,7 @@
     (d, done) => d.querySelectorAll("[data-v]").forEach(b => b.onclick = () => done(b.dataset.v)));
     if (act === "rem") { await rememberKey(!S.vault.remembered); toast(S.vault.remembered ? "Remembered on this computer." : "Forgotten: you'll be asked for the passphrase next time."); }
     // Lock: the hub client (and the token it holds) and the name codec leave memory too; unlocking attaches them again.
-    if (act === "lock") { detachHub(); nbDetach(); hubCodec = null; DB.setCipher(null); S.vault.key = null; await rememberKey(false); S.vault.locked = true; clearRevenue(); banner("🔒 Locked. File → Encryption… to unlock.", true); render(); if (S.view !== "kanban") renderKanban(); }
+    if (act === "lock") { detachHub(); nbDetach(); hubCodec = null; DB.setCipher(null); S.vault.key = null; await rememberKey(false); S.vault.locked = true; clearRevenue(); clearHealth(); banner("🔒 Locked. File → Encryption… to unlock.", true); render(); if (S.view !== "kanban") renderKanban(); }
     if (act === "del") await deletePlainNow();
     if (act === "discardHist" && confirm("Discard the backup of your trend history kept by the 00.09.001 cleanup?\n\nYour current history is not changed.  Without the backup, the removed example weeks can't be put back.\n\nOK = discard. Cancel = keep it (it is discarded on its own after 30 days).")) { await DB.set("historyBackup0901", undefined); S.vault.hasHistBackup = false; toast("History backup discarded."); }
     if (act && act.startsWith("ref:")) await deleteRefused(act.slice(4));
@@ -1039,6 +1041,8 @@
     if (S.view === "workload") renderWorkload();
     if (S.view === "projects") renderProjects();
     if (S.view === "kanban") renderKanban();
+    document.body.classList.toggle("view-insights", S.view === "insights"); if (S.view !== "insights") S._insShown = false;
+    if (S.view === "insights") renderInsights();
     if (S.view === "accounts") renderAccounts();
     if (S.view === "calendar") renderEvCalendar();
     if (S.view === "agenda") renderAgenda();
@@ -2253,8 +2257,10 @@ ${ask}
     if (feeds.events && !S.evExample && (!S.evStore || S.evExample || Date.parse(feeds.events.updated_at) > Date.parse(S.evStore.updated_at))) { S.evStore = E.readEventsStore(feeds.events); S.evExample = false; track(DB.set("eventsStore", feeds.events)); }
     if (!S.tLoaded && S.vault && S.vault.key) track(loadTime().then(() => { if (S.tDirty) return saveTime(); }));   // 00.11.000: the key can arrive after the snapshot load
     if (!S.rLoaded && S.vault && S.vault.key) track(loadReports());
+    if (!S.hLoaded && S.vault && S.vault.key) track(loadHealth().then(() => { if (S.hDirty) return saveHealth().catch(() => {}); }));   // 00.14.000: the encrypted health store
     if (feeds.timestore) useTimeFeed(feeds.timestore); else if (S.tDirty && tCanSave()) track(saveTime());
     if (feeds.reports) useReportsFeed(feeds.reports);
+    if (feeds.health) useHealthFeed(feeds.health);
     if (feeds.trips && (!S.tripsFeed || Date.parse(feeds.trips.generated_at) >= Date.parse(S.tripsFeed.generatedAt))) { S.tripsFeed = R.readTrips(feeds.trips); track(DB.set("trips", feeds.trips)); }
   }
   function stripModel(f) {
@@ -2905,6 +2911,73 @@ ${ask}
     S.rstore = s; await track(DB.set("reportsStore", s)); if (S.dir) await track(writeVerified(REPORTS_NAME + ".enc", "reports", JSON.stringify(s)));
     toast(`Imported ${n} report${n === 1 ? "" : "s"}.`); S.mgrOpen = true; render();
   }
+  // ======================================================================================================================
+  // 00.14.000: Insights (tab after Kanban, and insights.html).  The wall reads state this page already holds after unlock and keeps nothing new
+  // except the health store: health-store.json.enc (purpose "health"), a Health Auto Export import reduced to per-day numbers.  It is encrypted
+  // only (the encrypted Data folder or the hub), never exported, never written to git or a plaintext file, and dropped from memory on lock.
+  // ======================================================================================================================
+  const HEALTH_NAME = "health-store.json", IH = DASH.ihealth, ID = DASH.idata;
+  Object.assign(S, { health: null, hLoaded: false, hDirty: false, _ins: null, _insKey: null });
+  async function loadHealth() {
+    if (S.hLoaded) return; if (S.vault && S.vault.kr && !S.vault.key) return;
+    if (tExample()) { S.hLoaded = true; return; }   // EXAMPLE DATA carries its own fictional health numbers; nothing real is mixed in
+    try { const c = await DB.get("healthStore"); if (c) S.health = IH.mergeStores(S.health, c); } catch (e) { /* a bad cache re-syncs from the folder */ }
+    S.hLoaded = true;
+  }
+  async function saveHealth() {
+    if (!S.health || !tCanSave()) return;
+    await track(DB.set("healthStore", S.health));
+    if (!S.dir) { S.hDirty = false; return; }
+    try { await track(writeVerified(HEALTH_NAME + ".enc", "health", JSON.stringify(S.health))); S.hDirty = false; } catch (e) { S.hDirty = true; throw e; }
+  }
+  function useHealthFeed(raw) {
+    if (tExample() || !raw) return;
+    try {
+      const m = IH.mergeStores(S.health, raw), changed = !S.health || !IH.sameStore(m, S.health);
+      if (changed) { S.health = m; S.hLoaded = true; track(DB.set("healthStore", m)); S._insKey = null; if (S.view === "insights") render(); }
+      if (!IH.sameStore(m, raw) && tCanSave()) { S.health = m; track(saveHealth().catch(() => {})); }   // this machine had newer days: write the merged copy back
+    } catch (e) { /* reported by the sync chip */ }
+  }
+  async function importHealthFiles(files) {
+    if (tExample()) { toast("⚠ Load your real data first: health data is never mixed with EXAMPLE DATA.  Nothing was imported."); return; }
+    if (!tCanSave()) { toast("⚠ Health data is saved only encrypted.  Connect an encrypted Data folder and unlock it first.  Nothing was imported."); return; }
+    await loadHealth();
+    const by = {}; let warn = 0, files_ok = 0;
+    for (const [, text] of files) {
+      let j; try { j = JSON.parse(text); } catch (e) { warn++; continue; }
+      const r = IH.fromHealthAutoExport(j); if (r.warnings.length && !Object.keys(r.byDate).length) { warn++; continue; }
+      files_ok++; Object.keys(r.byDate).forEach(k => { const o = by[k] || (by[k] = {}); Object.keys(r.byDate[k]).forEach(f => { if (r.byDate[k][f] != null) o[f] = r.byDate[k][f]; }); });
+    }
+    if (!Object.keys(by).length) { toast("⚠ Nothing was imported: no steps, resting heart rate, HRV or sleep found. In Health Auto Export choose JSON, version 2, with those metrics."); return; }
+    const res = IH.mergeDays(S.health, by, nowDate().toISOString()); S.health = res.store; S._insKey = null;
+    try { await saveHealth(); toast(`Imported ${res.days} day${res.days === 1 ? "" : "s"} of health data (${res.added} new), stored encrypted.${warn ? "  " + warn + " file" + (warn === 1 ? "" : "s") + " skipped." : ""}`); }
+    catch (e) { S.hDirty = true; toast("Imported here; the folder copy didn't check out and will be written at the next sync."); }
+    render();
+  }
+  const insKeyOf = () => [S.today, S.snap && S.snap.generatedAt, S.calFeed && S.calFeed.generatedAt, S.tripsFeed && S.tripsFeed.generatedAt, S.tstore && S.tstore.updated_at, S.projStore && S.projStore.updated_at,
+    S.accStore && S.accStore.updated_at, S.contacts && S.contacts.updated_at, S.health && S.health.updated_at, tExample() ? "ex" : "live", S.evStore && S.evStore.updated_at].join("|");
+  function insightsModel() {
+    if (tExample()) { const ex = window.DASH_EXAMPLE_INSIGHTS; return ex ? { model: ID.shiftExample(ex, S.today), note: "EXAMPLE DATA" } : null; }
+    const cad = {}; (S.accStore ? S.accStore.accounts : []).forEach(a => { const d = DASH.accounts.CAD_DAYS[a.touch_cadence]; if (d) cad[a.account] = d; });
+    const model = ID.build({ today: S.today, dayOf: R.isoDay, events: R.mergeEvents(S.calFeed ? S.calFeed.events : [], R.eventsFromSnapshot(S.snap)), touches: S.snap.touches || [], timeEntries: S.tLoaded ? tEntries() : [],
+      trips: S.tripsFeed ? S.tripsFeed.trips : [], accounts: S.snap.accounts || [], cadences: cad, contacts: S.contacts ? S.contacts.contacts : [], items: S.snap.items || [],
+      plans: S.projStore ? S.projStore.plans : [], health: S.health ? IH.byDate(S.health) : {} });
+    return { model, note: "" };
+  }
+  function renderInsights() {
+    const el = $("#view-insights"); if (!el) return;
+    const locked = !!(S.vault && S.vault.kr && !S.vault.key);
+    if (locked) {
+      if (S._ins) { S._ins.destroy(); S._ins = null; }
+      el.innerHTML = '<div class="iw-locked"><b>🔒 Insights is locked</b><p>The wall reads your encrypted data.  Nothing is drawn or read until you unlock.</p><button class="btn primary" id="iw-unlock">Unlock…</button></div>';
+      el.querySelector("#iw-unlock").addEventListener("click", () => { if (ACTIONS.encryption) ACTIONS.encryption(); }); S._insKey = null; return;
+    }
+    if (tExample() && !window.DASH_EXAMPLE_INSIGHTS) { if (!S._insLoading) { S._insLoading = true; loadScript("examples/example-insights.js").then(() => { S._insLoading = false; S._insKey = null; if (S.view === "insights") render(); }); } return; }
+    if (!S._ins) { el.innerHTML = ""; S._insKey = null; S._ins = DASH.insights.mount(el, { params: qp, importHealth: () => ACTIONS.importHealth() }); }
+    const key = insKeyOf(), was = S._insShown; S._insShown = true;
+    if (key !== S._insKey) { S._insKey = key; const m = insightsModel(); if (m) { S._ins.update(m.model, m.note); if (!was) S._ins.onShow(); } }
+    else if (!was) S._ins.onShow();
+  }
   function mgrRep() { const months = S.rstore ? Object.keys(S.rstore.months).sort() : []; if (!S.mgrMonth || !months.includes(S.mgrMonth)) S.mgrMonth = months.includes(TM.defaultMonth(S.today)) ? TM.defaultMonth(S.today) : months[months.length - 1] || TM.defaultMonth(S.today);
     const rep = S.rstore && S.rstore.months[S.mgrMonth]; if (rep && (!S.mgrTicks || S.mgrTicks.m !== S.mgrMonth)) S.mgrTicks = { m: S.mgrMonth, t: TM.defaultTicks(rep) }; return { rep, months }; }
   const nameLine = rep => (typeof CFG.reportNameLine === "string" && CFG.reportNameLine.trim() ? CFG.reportNameLine.trim() : null) || rep.nameLine;
@@ -3015,6 +3088,8 @@ ${ask}
     importKanbanJson: () => pickFiles(".json,application/json", files => importKanbanFiles(files)),
     exportKanbanJson: () => exportKanbanFile(),
     openKanban: () => { window.open("kanban.html"); },
+    openInsights: () => { window.open("insights.html"); },
+    importHealth: () => pickFiles(".json,application/json", files => importHealthFiles(files)),
     importReport: () => pickFiles(".md,text/markdown", files => importReportFiles(files)),
     exportTime: () => { if (!confirm("This saves your time log unencrypted (CSV) to Downloads.  Restricted - Internal Use Only.  Continue?")) return; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([TL.csv(tEntries(), accLabel)], { type: "text/csv" })); a.download = `time-log-${S.today}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); },
   });

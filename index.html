@@ -6,7 +6,7 @@
 <!-- 00.03.003 CSP: only this site's own scripts and connections (00.04: plus the GitHub API, for the encrypted data hub). style-src also allows inline style ATTRIBUTES, which the UI uses for layout (no script can run from them). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.github.com; form-action 'none'">
 <title>Activity Dashboard</title>
-<meta name="description" content="Activity Dashboard 00.13.004_261127 — local-first app, encrypted Data folder, installable">
+<meta name="description" content="Activity Dashboard 00.14.000_261129 — local-first app, encrypted Data folder, installable">
 <link rel="icon" href="assets/icon-16.png" sizes="16x16" type="image/png">
 <link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="assets/icon-64.png" sizes="64x64" type="image/png">
@@ -15,6 +15,7 @@
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Activity Dashboard">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="insights.css">
 </head>
 <body>
 <!-- 00.05 status icons (inline SVG, currentColor; every icon sits next to a visible word) -->
@@ -64,6 +65,8 @@
           <button data-act="importKanbanJson" role="menuitem">Import Kanban JSON…</button>
           <button data-act="exportKanbanJson" role="menuitem">Export Kanban JSON…</button>
           <button data-act="openKanban" role="menuitem">Open Kanban board…</button>
+          <button data-act="openInsights" role="menuitem">Open Insights wall…</button>
+          <button data-act="importHealth" role="menuitem">Import health export (Health Auto Export JSON)…</button>
           <hr><button data-act="importAccounts" role="menuitem">Import account plans (Markdown)…</button>
           <button data-act="importContacts" role="menuitem">Import contacts (CSV)…</button>
           <button data-act="printAccounts" role="menuitem">Print Accounts…</button>
@@ -88,7 +91,7 @@
         </div></div>
     </nav>
     <div class="tabs" role="tablist">
-      <button class="tab" role="tab" data-view="focus">Focus</button><button class="tab" role="tab" data-view="dashboard">Totals</button><button class="tab" role="tab" data-view="workload">Workload</button><button class="tab" role="tab" data-view="projects">Projects</button><button class="tab" role="tab" data-view="kanban">Kanban</button><button class="tab" role="tab" data-view="accounts">Accounts</button><button class="tab" role="tab" data-view="calendar">Calendar</button><button class="tab" role="tab" data-view="agenda">Agenda</button><button class="tab" role="tab" data-view="events">Events</button>
+      <button class="tab" role="tab" data-view="focus">Focus</button><button class="tab" role="tab" data-view="dashboard">Totals</button><button class="tab" role="tab" data-view="workload">Workload</button><button class="tab" role="tab" data-view="projects">Projects</button><button class="tab" role="tab" data-view="kanban">Kanban</button><button class="tab" role="tab" data-view="insights">Insights</button><button class="tab" role="tab" data-view="accounts">Accounts</button><button class="tab" role="tab" data-view="calendar">Calendar</button><button class="tab" role="tab" data-view="agenda">Agenda</button><button class="tab" role="tab" data-view="events">Events</button>
       <button class="tab" role="tab" data-view="print">Print sheet</button><button class="tab" role="tab" data-view="manager">Manager's sheet</button>
     </div>
   </div>
@@ -122,6 +125,7 @@
   <section id="view-workload" class="view hidden" style="display:flex;flex-direction:column;gap:8px"></section>
   <section id="view-projects" class="view hidden" aria-label="Projects"></section>
   <section id="view-kanban" class="view hidden" aria-label="Kanban"></section>
+  <section id="view-insights" class="view hidden" aria-label="Insights"></section>
   <section id="view-accounts" class="view hidden" aria-label="Accounts"></section>
   <section id="view-calendar" class="view hidden" aria-label="Calendar"></section>
   <section id="view-agenda" class="view hidden" aria-label="Agenda"></section>
@@ -280,6 +284,11 @@
 <script src="js/revenue.js"></script>
 <script src="js/kanban.js"></script>
 <script src="js/kanban-app.js"></script>
+<script src="js/insights-palette.js"></script>
+<script src="js/insights-health.js"></script>
+<script src="js/insights-data.js"></script>
+<script src="js/insights-sphere.js"></script>
+<script src="js/insights.js"></script>
 <script src="js/accounts.js"></script>
 <script src="js/events.js"></script>
 <script src="js/usage.js"></script>

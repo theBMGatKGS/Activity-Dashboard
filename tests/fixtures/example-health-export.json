@@ -1,0 +1,1245 @@
+{
+ "data": {
+  "metrics": [
+   {
+    "name": "step_count",
+    "units": "count",
+    "data": [
+     {
+      "date": "2026-09-04 00:00:00 -0500",
+      "qty": 6000,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-05 00:00:00 -0500",
+      "qty": 6397,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-06 00:00:00 -0500",
+      "qty": 6794,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-07 00:00:00 -0500",
+      "qty": 7191,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-08 00:00:00 -0500",
+      "qty": 7588,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-09 00:00:00 -0500",
+      "qty": 7985,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-10 00:00:00 -0500",
+      "qty": 8382,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-11 00:00:00 -0500",
+      "qty": 8779,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-12 00:00:00 -0500",
+      "qty": 9176,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-13 00:00:00 -0500",
+      "qty": 9573,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-14 00:00:00 -0500",
+      "qty": 9970,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-15 00:00:00 -0500",
+      "qty": 10367,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-16 00:00:00 -0500",
+      "qty": 10764,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-17 00:00:00 -0500",
+      "qty": 11161,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-18 00:00:00 -0500",
+      "qty": 6358,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-19 00:00:00 -0500",
+      "qty": 6755,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-20 00:00:00 -0500",
+      "qty": 7152,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-21 00:00:00 -0500",
+      "qty": 7549,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-22 00:00:00 -0500",
+      "qty": 7946,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-23 00:00:00 -0500",
+      "qty": 8343,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-24 00:00:00 -0500",
+      "qty": 8740,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-25 00:00:00 -0500",
+      "qty": 9137,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-26 00:00:00 -0500",
+      "qty": 9534,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-27 00:00:00 -0500",
+      "qty": 9931,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-28 00:00:00 -0500",
+      "qty": 10328,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-29 00:00:00 -0500",
+      "qty": 10725,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-30 00:00:00 -0500",
+      "qty": 11122,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-01 00:00:00 -0500",
+      "qty": 6319,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-02 00:00:00 -0500",
+      "qty": 6716,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-03 00:00:00 -0500",
+      "qty": 7113,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-04 00:00:00 -0500",
+      "qty": 7510,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-05 00:00:00 -0500",
+      "qty": 7907,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-06 00:00:00 -0500",
+      "qty": 8304,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-07 00:00:00 -0500",
+      "qty": 8701,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-08 00:00:00 -0500",
+      "qty": 9098,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-09 00:00:00 -0500",
+      "qty": 9495,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-10 00:00:00 -0500",
+      "qty": 9892,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-11 00:00:00 -0500",
+      "qty": 10289,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-12 00:00:00 -0500",
+      "qty": 10686,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-13 00:00:00 -0500",
+      "qty": 11083,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-14 00:00:00 -0500",
+      "qty": 6280,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-15 00:00:00 -0500",
+      "qty": 6677,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-16 00:00:00 -0500",
+      "qty": 7074,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-17 00:00:00 -0500",
+      "qty": 7471,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-18 00:00:00 -0500",
+      "qty": 7868,
+      "source": "Sample Watch"
+     }
+    ]
+   },
+   {
+    "name": "resting_heart_rate",
+    "units": "bpm",
+    "data": [
+     {
+      "date": "2026-09-04 00:00:00 -0500",
+      "qty": 55,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-05 00:00:00 -0500",
+      "qty": 62,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-06 00:00:00 -0500",
+      "qty": 60,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-07 00:00:00 -0500",
+      "qty": 58,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-08 00:00:00 -0500",
+      "qty": 56,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-09 00:00:00 -0500",
+      "qty": 63,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-10 00:00:00 -0500",
+      "qty": 61,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-11 00:00:00 -0500",
+      "qty": 59,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-12 00:00:00 -0500",
+      "qty": 57,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-13 00:00:00 -0500",
+      "qty": 55,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-14 00:00:00 -0500",
+      "qty": 62,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-15 00:00:00 -0500",
+      "qty": 60,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-16 00:00:00 -0500",
+      "qty": 58,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-17 00:00:00 -0500",
+      "qty": 56,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-18 00:00:00 -0500",
+      "qty": 63,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-19 00:00:00 -0500",
+      "qty": 61,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-20 00:00:00 -0500",
+      "qty": 59,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-21 00:00:00 -0500",
+      "qty": 57,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-22 00:00:00 -0500",
+      "qty": 55,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-23 00:00:00 -0500",
+      "qty": 62,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-24 00:00:00 -0500",
+      "qty": 60,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-25 00:00:00 -0500",
+      "qty": 58,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-26 00:00:00 -0500",
+      "qty": 56,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-27 00:00:00 -0500",
+      "qty": 63,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-28 00:00:00 -0500",
+      "qty": 61,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-29 00:00:00 -0500",
+      "qty": 59,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-30 00:00:00 -0500",
+      "qty": 57,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-01 00:00:00 -0500",
+      "qty": 55,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-02 00:00:00 -0500",
+      "qty": 62,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-03 00:00:00 -0500",
+      "qty": 60,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-04 00:00:00 -0500",
+      "qty": 58,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-05 00:00:00 -0500",
+      "qty": 56,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-06 00:00:00 -0500",
+      "qty": 63,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-07 00:00:00 -0500",
+      "qty": 61,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-08 00:00:00 -0500",
+      "qty": 59,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-09 00:00:00 -0500",
+      "qty": 57,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-10 00:00:00 -0500",
+      "qty": 55,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-11 00:00:00 -0500",
+      "qty": 62,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-12 00:00:00 -0500",
+      "qty": 60,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-13 00:00:00 -0500",
+      "qty": 58,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-14 00:00:00 -0500",
+      "qty": 56,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-15 00:00:00 -0500",
+      "qty": 63,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-16 00:00:00 -0500",
+      "qty": 61,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-17 00:00:00 -0500",
+      "qty": 59,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-18 00:00:00 -0500",
+      "qty": 57,
+      "source": "Sample Watch"
+     }
+    ]
+   },
+   {
+    "name": "heart_rate_variability",
+    "units": "ms",
+    "data": [
+     {
+      "date": "2026-09-04 00:00:00 -0500",
+      "qty": 48,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-05 00:00:00 -0500",
+      "qty": 59,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-06 00:00:00 -0500",
+      "qty": 70,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-07 00:00:00 -0500",
+      "qty": 56,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-08 00:00:00 -0500",
+      "qty": 67,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-09 00:00:00 -0500",
+      "qty": 53,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-10 00:00:00 -0500",
+      "qty": 64,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-11 00:00:00 -0500",
+      "qty": 50,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-12 00:00:00 -0500",
+      "qty": 61,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-13 00:00:00 -0500",
+      "qty": 72,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-14 00:00:00 -0500",
+      "qty": 58,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-15 00:00:00 -0500",
+      "qty": 69,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-16 00:00:00 -0500",
+      "qty": 55,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-17 00:00:00 -0500",
+      "qty": 66,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-18 00:00:00 -0500",
+      "qty": 52,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-19 00:00:00 -0500",
+      "qty": 63,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-20 00:00:00 -0500",
+      "qty": 49,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-21 00:00:00 -0500",
+      "qty": 60,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-22 00:00:00 -0500",
+      "qty": 71,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-23 00:00:00 -0500",
+      "qty": 57,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-24 00:00:00 -0500",
+      "qty": 68,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-25 00:00:00 -0500",
+      "qty": 54,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-26 00:00:00 -0500",
+      "qty": 65,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-27 00:00:00 -0500",
+      "qty": 51,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-28 00:00:00 -0500",
+      "qty": 62,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-29 00:00:00 -0500",
+      "qty": 48,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-30 00:00:00 -0500",
+      "qty": 59,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-01 00:00:00 -0500",
+      "qty": 70,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-02 00:00:00 -0500",
+      "qty": 56,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-03 00:00:00 -0500",
+      "qty": 67,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-04 00:00:00 -0500",
+      "qty": 53,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-05 00:00:00 -0500",
+      "qty": 64,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-06 00:00:00 -0500",
+      "qty": 50,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-07 00:00:00 -0500",
+      "qty": 61,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-08 00:00:00 -0500",
+      "qty": 72,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-09 00:00:00 -0500",
+      "qty": 58,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-10 00:00:00 -0500",
+      "qty": 69,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-11 00:00:00 -0500",
+      "qty": 55,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-12 00:00:00 -0500",
+      "qty": 66,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-13 00:00:00 -0500",
+      "qty": 52,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-14 00:00:00 -0500",
+      "qty": 63,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-15 00:00:00 -0500",
+      "qty": 49,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-16 00:00:00 -0500",
+      "qty": 60,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-17 00:00:00 -0500",
+      "qty": 71,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-18 00:00:00 -0500",
+      "qty": 57,
+      "source": "Sample Watch"
+     }
+    ]
+   },
+   {
+    "name": "sleep_analysis",
+    "units": "hr",
+    "data": [
+     {
+      "date": "2026-09-04 00:00:00 -0500",
+      "sleepStart": "2026-09-03 23:00:00 -0500",
+      "sleepEnd": "2026-09-04 06:45:00 -0500",
+      "totalSleep": 6.0,
+      "asleep": 6.0,
+      "inBed": 6.4,
+      "deep": 1.02,
+      "rem": 1.32,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-05 00:00:00 -0500",
+      "sleepStart": "2026-09-04 23:00:00 -0500",
+      "sleepEnd": "2026-09-05 06:45:00 -0500",
+      "totalSleep": 7.3,
+      "asleep": 7.3,
+      "inBed": 7.7,
+      "deep": 1.24,
+      "rem": 1.61,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-06 00:00:00 -0500",
+      "sleepStart": "2026-09-05 23:00:00 -0500",
+      "sleepEnd": "2026-09-06 06:45:00 -0500",
+      "totalSleep": 6.9,
+      "asleep": 6.9,
+      "inBed": 7.3,
+      "deep": 1.17,
+      "rem": 1.52,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-07 00:00:00 -0500",
+      "sleepStart": "2026-09-06 23:00:00 -0500",
+      "sleepEnd": "2026-09-07 06:45:00 -0500",
+      "totalSleep": 6.5,
+      "asleep": 6.5,
+      "inBed": 6.9,
+      "deep": 1.1,
+      "rem": 1.43,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-08 00:00:00 -0500",
+      "sleepStart": "2026-09-07 23:00:00 -0500",
+      "sleepEnd": "2026-09-08 06:45:00 -0500",
+      "totalSleep": 6.1,
+      "asleep": 6.1,
+      "inBed": 6.5,
+      "deep": 1.04,
+      "rem": 1.34,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-09 00:00:00 -0500",
+      "sleepStart": "2026-09-08 23:00:00 -0500",
+      "sleepEnd": "2026-09-09 06:45:00 -0500",
+      "totalSleep": 7.4,
+      "asleep": 7.4,
+      "inBed": 7.8,
+      "deep": 1.26,
+      "rem": 1.63,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-10 00:00:00 -0500",
+      "sleepStart": "2026-09-09 23:00:00 -0500",
+      "sleepEnd": "2026-09-10 06:45:00 -0500",
+      "totalSleep": 7.0,
+      "asleep": 7.0,
+      "inBed": 7.4,
+      "deep": 1.19,
+      "rem": 1.54,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-11 00:00:00 -0500",
+      "sleepStart": "2026-09-10 23:00:00 -0500",
+      "sleepEnd": "2026-09-11 06:45:00 -0500",
+      "totalSleep": 6.6,
+      "asleep": 6.6,
+      "inBed": 7.0,
+      "deep": 1.12,
+      "rem": 1.45,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-12 00:00:00 -0500",
+      "sleepStart": "2026-09-11 23:00:00 -0500",
+      "sleepEnd": "2026-09-12 06:45:00 -0500",
+      "totalSleep": 6.2,
+      "asleep": 6.2,
+      "inBed": 6.6,
+      "deep": 1.05,
+      "rem": 1.36,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-13 00:00:00 -0500",
+      "sleepStart": "2026-09-12 23:00:00 -0500",
+      "sleepEnd": "2026-09-13 06:45:00 -0500",
+      "totalSleep": 7.5,
+      "asleep": 7.5,
+      "inBed": 7.9,
+      "deep": 1.28,
+      "rem": 1.65,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-14 00:00:00 -0500",
+      "sleepStart": "2026-09-13 23:00:00 -0500",
+      "sleepEnd": "2026-09-14 06:45:00 -0500",
+      "totalSleep": 7.1,
+      "asleep": 7.1,
+      "inBed": 7.5,
+      "deep": 1.21,
+      "rem": 1.56,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-15 00:00:00 -0500",
+      "sleepStart": "2026-09-14 23:00:00 -0500",
+      "sleepEnd": "2026-09-15 06:45:00 -0500",
+      "totalSleep": 6.7,
+      "asleep": 6.7,
+      "inBed": 7.1,
+      "deep": 1.14,
+      "rem": 1.47,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-16 00:00:00 -0500",
+      "sleepStart": "2026-09-15 23:00:00 -0500",
+      "sleepEnd": "2026-09-16 06:45:00 -0500",
+      "totalSleep": 6.3,
+      "asleep": 6.3,
+      "inBed": 6.7,
+      "deep": 1.07,
+      "rem": 1.39,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-17 00:00:00 -0500",
+      "sleepStart": "2026-09-16 23:00:00 -0500",
+      "sleepEnd": "2026-09-17 06:45:00 -0500",
+      "totalSleep": 7.6,
+      "asleep": 7.6,
+      "inBed": 8.0,
+      "deep": 1.29,
+      "rem": 1.67,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-18 00:00:00 -0500",
+      "sleepStart": "2026-09-17 23:00:00 -0500",
+      "sleepEnd": "2026-09-18 06:45:00 -0500",
+      "totalSleep": 7.2,
+      "asleep": 7.2,
+      "inBed": 7.6,
+      "deep": 1.22,
+      "rem": 1.58,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-19 00:00:00 -0500",
+      "sleepStart": "2026-09-18 23:00:00 -0500",
+      "sleepEnd": "2026-09-19 06:45:00 -0500",
+      "totalSleep": 6.8,
+      "asleep": 6.8,
+      "inBed": 7.2,
+      "deep": 1.16,
+      "rem": 1.5,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-20 00:00:00 -0500",
+      "sleepStart": "2026-09-19 23:00:00 -0500",
+      "sleepEnd": "2026-09-20 06:45:00 -0500",
+      "totalSleep": 6.4,
+      "asleep": 6.4,
+      "inBed": 6.8,
+      "deep": 1.09,
+      "rem": 1.41,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-21 00:00:00 -0500",
+      "sleepStart": "2026-09-20 23:00:00 -0500",
+      "sleepEnd": "2026-09-21 06:45:00 -0500",
+      "totalSleep": 6.0,
+      "asleep": 6.0,
+      "inBed": 6.4,
+      "deep": 1.02,
+      "rem": 1.32,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-22 00:00:00 -0500",
+      "sleepStart": "2026-09-21 23:00:00 -0500",
+      "sleepEnd": "2026-09-22 06:45:00 -0500",
+      "totalSleep": 7.3,
+      "asleep": 7.3,
+      "inBed": 7.7,
+      "deep": 1.24,
+      "rem": 1.61,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-23 00:00:00 -0500",
+      "sleepStart": "2026-09-22 23:00:00 -0500",
+      "sleepEnd": "2026-09-23 06:45:00 -0500",
+      "totalSleep": 6.9,
+      "asleep": 6.9,
+      "inBed": 7.3,
+      "deep": 1.17,
+      "rem": 1.52,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-24 00:00:00 -0500",
+      "sleepStart": "2026-09-23 23:00:00 -0500",
+      "sleepEnd": "2026-09-24 06:45:00 -0500",
+      "totalSleep": 6.5,
+      "asleep": 6.5,
+      "inBed": 6.9,
+      "deep": 1.1,
+      "rem": 1.43,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-25 00:00:00 -0500",
+      "sleepStart": "2026-09-24 23:00:00 -0500",
+      "sleepEnd": "2026-09-25 06:45:00 -0500",
+      "totalSleep": 6.1,
+      "asleep": 6.1,
+      "inBed": 6.5,
+      "deep": 1.04,
+      "rem": 1.34,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-26 00:00:00 -0500",
+      "sleepStart": "2026-09-25 23:00:00 -0500",
+      "sleepEnd": "2026-09-26 06:45:00 -0500",
+      "totalSleep": 7.4,
+      "asleep": 7.4,
+      "inBed": 7.8,
+      "deep": 1.26,
+      "rem": 1.63,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-27 00:00:00 -0500",
+      "sleepStart": "2026-09-26 23:00:00 -0500",
+      "sleepEnd": "2026-09-27 06:45:00 -0500",
+      "totalSleep": 7.0,
+      "asleep": 7.0,
+      "inBed": 7.4,
+      "deep": 1.19,
+      "rem": 1.54,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-28 00:00:00 -0500",
+      "sleepStart": "2026-09-27 23:00:00 -0500",
+      "sleepEnd": "2026-09-28 06:45:00 -0500",
+      "totalSleep": 6.6,
+      "asleep": 6.6,
+      "inBed": 7.0,
+      "deep": 1.12,
+      "rem": 1.45,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-29 00:00:00 -0500",
+      "sleepStart": "2026-09-28 23:00:00 -0500",
+      "sleepEnd": "2026-09-29 06:45:00 -0500",
+      "totalSleep": 6.2,
+      "asleep": 6.2,
+      "inBed": 6.6,
+      "deep": 1.05,
+      "rem": 1.36,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-09-30 00:00:00 -0500",
+      "sleepStart": "2026-09-29 23:00:00 -0500",
+      "sleepEnd": "2026-09-30 06:45:00 -0500",
+      "totalSleep": 7.5,
+      "asleep": 7.5,
+      "inBed": 7.9,
+      "deep": 1.28,
+      "rem": 1.65,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-01 00:00:00 -0500",
+      "sleepStart": "2026-09-30 23:00:00 -0500",
+      "sleepEnd": "2026-10-01 06:45:00 -0500",
+      "totalSleep": 7.1,
+      "asleep": 7.1,
+      "inBed": 7.5,
+      "deep": 1.21,
+      "rem": 1.56,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-02 00:00:00 -0500",
+      "sleepStart": "2026-10-01 23:00:00 -0500",
+      "sleepEnd": "2026-10-02 06:45:00 -0500",
+      "totalSleep": 6.7,
+      "asleep": 6.7,
+      "inBed": 7.1,
+      "deep": 1.14,
+      "rem": 1.47,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-03 00:00:00 -0500",
+      "sleepStart": "2026-10-02 23:00:00 -0500",
+      "sleepEnd": "2026-10-03 06:45:00 -0500",
+      "totalSleep": 6.3,
+      "asleep": 6.3,
+      "inBed": 6.7,
+      "deep": 1.07,
+      "rem": 1.39,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-04 00:00:00 -0500",
+      "sleepStart": "2026-10-03 23:00:00 -0500",
+      "sleepEnd": "2026-10-04 06:45:00 -0500",
+      "totalSleep": 7.6,
+      "asleep": 7.6,
+      "inBed": 8.0,
+      "deep": 1.29,
+      "rem": 1.67,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-05 00:00:00 -0500",
+      "sleepStart": "2026-10-04 23:00:00 -0500",
+      "sleepEnd": "2026-10-05 06:45:00 -0500",
+      "totalSleep": 7.2,
+      "asleep": 7.2,
+      "inBed": 7.6,
+      "deep": 1.22,
+      "rem": 1.58,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-06 00:00:00 -0500",
+      "sleepStart": "2026-10-05 23:00:00 -0500",
+      "sleepEnd": "2026-10-06 06:45:00 -0500",
+      "totalSleep": 6.8,
+      "asleep": 6.8,
+      "inBed": 7.2,
+      "deep": 1.16,
+      "rem": 1.5,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-07 00:00:00 -0500",
+      "sleepStart": "2026-10-06 23:00:00 -0500",
+      "sleepEnd": "2026-10-07 06:45:00 -0500",
+      "totalSleep": 6.4,
+      "asleep": 6.4,
+      "inBed": 6.8,
+      "deep": 1.09,
+      "rem": 1.41,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-08 00:00:00 -0500",
+      "sleepStart": "2026-10-07 23:00:00 -0500",
+      "sleepEnd": "2026-10-08 06:45:00 -0500",
+      "totalSleep": 6.0,
+      "asleep": 6.0,
+      "inBed": 6.4,
+      "deep": 1.02,
+      "rem": 1.32,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-09 00:00:00 -0500",
+      "sleepStart": "2026-10-08 23:00:00 -0500",
+      "sleepEnd": "2026-10-09 06:45:00 -0500",
+      "totalSleep": 7.3,
+      "asleep": 7.3,
+      "inBed": 7.7,
+      "deep": 1.24,
+      "rem": 1.61,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-10 00:00:00 -0500",
+      "sleepStart": "2026-10-09 23:00:00 -0500",
+      "sleepEnd": "2026-10-10 06:45:00 -0500",
+      "totalSleep": 6.9,
+      "asleep": 6.9,
+      "inBed": 7.3,
+      "deep": 1.17,
+      "rem": 1.52,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-11 00:00:00 -0500",
+      "sleepStart": "2026-10-10 23:00:00 -0500",
+      "sleepEnd": "2026-10-11 06:45:00 -0500",
+      "totalSleep": 6.5,
+      "asleep": 6.5,
+      "inBed": 6.9,
+      "deep": 1.1,
+      "rem": 1.43,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-12 00:00:00 -0500",
+      "sleepStart": "2026-10-11 23:00:00 -0500",
+      "sleepEnd": "2026-10-12 06:45:00 -0500",
+      "totalSleep": 6.1,
+      "asleep": 6.1,
+      "inBed": 6.5,
+      "deep": 1.04,
+      "rem": 1.34,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-13 00:00:00 -0500",
+      "sleepStart": "2026-10-12 23:00:00 -0500",
+      "sleepEnd": "2026-10-13 06:45:00 -0500",
+      "totalSleep": 7.4,
+      "asleep": 7.4,
+      "inBed": 7.8,
+      "deep": 1.26,
+      "rem": 1.63,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-14 00:00:00 -0500",
+      "sleepStart": "2026-10-13 23:00:00 -0500",
+      "sleepEnd": "2026-10-14 06:45:00 -0500",
+      "totalSleep": 7.0,
+      "asleep": 7.0,
+      "inBed": 7.4,
+      "deep": 1.19,
+      "rem": 1.54,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-15 00:00:00 -0500",
+      "sleepStart": "2026-10-14 23:00:00 -0500",
+      "sleepEnd": "2026-10-15 06:45:00 -0500",
+      "totalSleep": 6.6,
+      "asleep": 6.6,
+      "inBed": 7.0,
+      "deep": 1.12,
+      "rem": 1.45,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-16 00:00:00 -0500",
+      "sleepStart": "2026-10-15 23:00:00 -0500",
+      "sleepEnd": "2026-10-16 06:45:00 -0500",
+      "totalSleep": 6.2,
+      "asleep": 6.2,
+      "inBed": 6.6,
+      "deep": 1.05,
+      "rem": 1.36,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-17 00:00:00 -0500",
+      "sleepStart": "2026-10-16 23:00:00 -0500",
+      "sleepEnd": "2026-10-17 06:45:00 -0500",
+      "totalSleep": 7.5,
+      "asleep": 7.5,
+      "inBed": 7.9,
+      "deep": 1.28,
+      "rem": 1.65,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     },
+     {
+      "date": "2026-10-18 00:00:00 -0500",
+      "sleepStart": "2026-10-17 23:00:00 -0500",
+      "sleepEnd": "2026-10-18 06:45:00 -0500",
+      "totalSleep": 7.1,
+      "asleep": 7.1,
+      "inBed": 7.5,
+      "deep": 1.21,
+      "rem": 1.56,
+      "awake": 0.3,
+      "source": "Sample Watch"
+     }
+    ]
+   }
+  ]
+ }
+}

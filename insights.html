@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" class="iw-standalone">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.github.com; form-action 'none'">
+<title>Activity Dashboard — Insights wall</title>
+<meta name="description" content="Activity Dashboard 00.14.000_261129 — Insights wall">
+<link rel="icon" href="assets/icon-16.png" sizes="16x16" type="image/png">
+<link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="assets/icon-64.png" sizes="64x64" type="image/png">
+<meta name="theme-color" content="#03090c">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="insights.css">
+</head>
+<body>
+<!-- The wall page shares the dashboard's code, unlock and encryption: this trampoline opens the same-origin index.html in wall-only mode,
+     so the encrypted store (IndexedDB, the Data folder and the hub) is the one the dashboard already uses, including on file://. -->
+<noscript>The Insights wall needs JavaScript.</noscript>
+<script src="js/insights-boot.js"></script>
+</body>
+</html>
