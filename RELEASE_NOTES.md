@@ -1,5 +1,10 @@
 # Release notes — Activity Dashboard
 
+## 00.14.001_261130 (Nov 30 2026)
+- **File → Repair clock stamps…** no longer stays blocked after a computer's clock was fast for a while.  When Repair is refused, a dialog shows which computer is ahead, which stamp or file, and by how much.
+- If every clock is right, choose **My clocks are correct, repair anyway**.  The stale future-dated changes are re-stamped to now or earlier, in their original order, and the dialog first tells you how many entries will then show a newer edit.  The override is logged in your encrypted time file, and Repair runs.
+- With GitHub sync on, the dashboard compares this computer's clock with GitHub's first and refuses the override if they differ by more than 2 minutes.
+
 ## 00.14.000_261129 (Nov 29 2026)
 - New **Insights** tab (after Kanban) and a standalone `insights.html` wall: a sphere of your accounts, contacts, projects, trips and health, with Day, Week, Month and Year windows and Dynamic or Calm motion.
 - **File → Import health export…** reads a Health Auto Export JSON file (steps, resting heart rate, HRV, sleep).  It is saved encrypted only, and the import is refused while the folder is locked or unencrypted.  Until you import, the health cards are muted.

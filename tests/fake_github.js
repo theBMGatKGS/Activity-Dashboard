@@ -32,7 +32,7 @@ function fakeGitHub(opts) {
       const f = files.get(name); if (f && body.sha !== f.sha) return res(409, { message: "sha does not match" }); if (!f && body.sha) return res(422, { message: "sha wasn't supplied" });
       if (o.conflictOnce && o.conflictOnce.includes(name)) { o.conflictOnce = o.conflictOnce.filter(x => x !== name); const b0 = Buffer.from("{}\n"); files.set(name, { buf: b0, sha: gitSha(b0) }); commits++; return res(409, { message: "conflict" }); }
       const buf = Buffer.from(body.content, "base64"), sha = gitSha(buf); files.set(name, { buf, sha }); commits++;
-      return res(f ? 200 : 201, { content: { name, sha, size: buf.length } });
+      return res(f ? 200 : 201, { content: { name, sha, size: buf.length }, commit: { committer: { date: new Date(o.serverNow ? o.serverNow() : Date.now()).toISOString().replace(/\.\d{3}Z$/, "Z") } } });   // 00.14.001: like GitHub, whole seconds
     }
     if (method === "DELETE") { const f = files.get(name); if (!f) return res(404, { message: "Not Found" }); if (body.sha !== f.sha) return res(409, { message: "sha" }); files.delete(name); commits++; return res(200, {}); }
     return res(405, { message: "nope" });

@@ -183,6 +183,34 @@ with sync_playwright() as p:
     pr.evaluate("DASH.app.syncNow()"); before_f = (rd / "time-fast.json").read_text()
     pr.evaluate("document.querySelector('[data-act=repairClock]').click()"); pr.wait_for_timeout(300)
     check("Repair refused" in pr.inner_text("#banner") and (rd / "time-fast.json").read_text() == before_f, "DG5c Repair refused while this clock looks behind another machine")
+    # ---- 00.14.001: clock override ----
+    pr.wait_for_selector("#clockoverride")
+    co = pr.inner_text("#clockoverride")
+    check("other" in co and "time-other.json" in co and "ahead" in co and ("59 min" in co or "1 h 0 min" in co) and "No server check" in co and pr.is_enabled("#co-ok"), f"CO-a the dialog names the machine, the stale file time and how far ahead it is, and says no server check was possible: {co[:300]!r}")
+    pr.click("#co-cancel"); pr.wait_for_timeout(200)
+    check(pr.query_selector("#clockoverride") is None and (rd / "time-fast.json").read_text() == before_f, "CO-b Cancel changes nothing")
+    # GitHub's clock says this computer is 10 min behind: the override is refused
+    pr.evaluate("DASH.app.state.hub = { serverTime: () => ({ serverMs: Date.now() + 10 * 60000, perf: performance.now(), source: 'GitHub commit time' }) }")
+    pr.evaluate("document.querySelector('[data-act=repairClock]').click()"); pr.wait_for_selector("#clockoverride")
+    co = pr.inner_text("#co-server")
+    check("behind" in co and "refused" in co and not pr.is_enabled("#co-ok"), f"CO-c a clock that disagrees with GitHub's can't override: {co!r}")
+    pr.click("#co-cancel"); pr.wait_for_timeout(200)
+    logd = pr.evaluate("DASH.db.get('clockOverrideLog')") or []
+    check(pr.evaluate("DASH.app.state.hub = null, 1") and (rd / "time-fast.json").read_text() == before_f and logd and logd[-1]["result"].startswith("refused"), "CO-d the refusal is logged and nothing is written")
+    # every clock right: confirm the override
+    pr.evaluate("document.querySelector('[data-act=repairClock]').click()"); pr.wait_for_selector("#clockoverride")
+    with pr.expect_navigation(): pr.click("#co-ok")
+    pr.wait_for_selector(".tile"); pr.evaluate("DASH.app.syncNow()"); pr.evaluate("DASH.app.flush()")
+    ff2 = json.loads((rd / "time-fast.json").read_text()); cl = ff2.get("clock_clamps") or []
+    check(len(cl) == 1 and cl[0]["by"] == "fast" and [f["name"] for f in cl[0]["files"]] == ["time-other.json"], f"CO-e the override is logged in this computer's time file: {cl}")
+    logd = pr.evaluate("DASH.db.get('clockOverrideLog')") or []
+    check(logd and logd[-1]["result"] == "applied" and logd[-1]["offenders"][0]["machine"] == "other", "CO-f and in the local override log")
+    pr.evaluate("document.querySelector('[data-act=repairClock]').click()"); pr.wait_for_timeout(400)
+    check("Repair refused" not in pr.inner_text("#banner") and pr.query_selector("#clockoverride") is None, "CO-g after the override Repair runs (nothing is ahead any more)")
+    # a NEW future file time from the other computer trips the guard again
+    (rd / "time-other.json").write_text(json.dumps({"app": "activity-dashboard", "kind": "dash-time-log", "version": 1, "machine": "other", "updated_at": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(_t.time() + 7200)), "events": []}))
+    pr.evaluate("DASH.app.syncNow()"); pr.evaluate("document.querySelector('[data-act=repairClock]').click()"); pr.wait_for_timeout(400)
+    check("Repair refused" in pr.inner_text("#banner"), "CO-h a later stale stamp trips the guard again (the override isn't a blanket off switch)")
     cr.close()
     # DH5: corrupt 00.01 IndexedDB (entries not a list) -> migration skips it, warns, no page error
     cd_ = tmp / "corrupt"; cd_.mkdir(); (cd_ / "inbox-snapshot.json").write_text(json.dumps(snap))

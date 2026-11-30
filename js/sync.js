@@ -58,7 +58,8 @@
     { const n = events.length; events = events.filter(e => e.machine === base); if (events.length !== n) probs.push(`${n - events.length} event(s) from another machine ignored (file belongs to "${base}")`); }
     const reports = Array.isArray(o.clock_reports) ? o.clock_reports.filter(r => r && validMachine(r.about) && Number.isFinite(r.ahead_min)).map(r => {
       const x = { about: r.about, ahead_min: r.ahead_min }; if (typeof r.at === "string" && !isNaN(Date.parse(r.at))) x.at = new Date(Date.parse(r.at)).toISOString(); return x; }) : [];   // 00.09.001: optional "at"
-    return { machine: base, events, reports, updated_at: typeof o.updated_at === "string" && !isNaN(Date.parse(o.updated_at)) ? new Date(Date.parse(o.updated_at)).toISOString() : null, bad: probs.length ? `${name}: ${probs.join("; ")}` : null };
+    const clamps = parseClamps(o.clock_clamps); if (clamps.bad) probs.push(clamps.bad);   // 00.14.001: clock override records
+    return { machine: base, events, reports, clamps: clamps.list, updated_at: typeof o.updated_at === "string" && !isNaN(Date.parse(o.updated_at)) ? new Date(Date.parse(o.updated_at)).toISOString() : null, bad: probs.length ? `${name}: ${probs.join("; ")}` : null };
   }
   // 00.09.001 (O1): a clock report counts for 24 h from when it was made ("at") or from the reporter's last write (the file's
   // updated_at), whichever is earlier. Older reports are ignored, so a fixed clock stops being flagged.
@@ -69,10 +70,11 @@
     return nowMs - Math.min(...ts) <= (hours || 24) * 3.6e6;
   }
   // reports: [{about, ahead_min}] — this machine telling the others their clock looks ahead (D5: the warning shows on both)
-  function serialize(machine, events, nowIso, reports) {
+  function serialize(machine, events, nowIso, reports, clamps) {
     const own = dedupe(events.filter(e => e.machine === machine)).sort(cmp);
     const o = { app: "activity-dashboard", kind: "dash-time-log", version: 1, machine, updated_at: nowIso, events: own };
     if (reports && reports.length) o.clock_reports = reports;
+    if (clamps && clamps.length) o.clock_clamps = clamps;   // 00.14.001: written by this machine's clock overrides; every machine applies them
     return JSON.stringify(o, null, 1) + "\n";
   }
   // Same eid twice with different content (corrupt/hand-edited file): keep the greater one by cmp, whatever the file order (F3b).
@@ -119,6 +121,107 @@
   // DG5c: this clock looks behind if another machine's stamp or file time is more than 5 min ahead of it.
   function clockLooksBehind(otherEvents, otherFileTimes, nowMs) {
     const lim = nowMs + FUTURE_MS; return (otherEvents || []).some(e => Date.parse(e.ts) > lim) || (otherFileTimes || []).some(t => t && Date.parse(t) > lim);
+  }
+
+  // ---------- 00.14.001: clock override ----------
+  // A stale future stamp (written while some computer's clock was fast, e.g. a Linux box reading a local-time built-in clock as UTC
+  // at boot) keeps tripping the DG5c guard until real time passes it, and it keeps beating newer edits.  The override is a CLAMP
+  // record, written by the computer that runs it into its own time file ("clock_clamps") and applied by every computer the same way:
+  //   {id, by, at, items: [{machine, eid, ts, c, from}], files: [{name, updated_at}]}
+  // items re-stamp named future-dated events (any machine's) to ts/c; files acknowledge a stale future file time (updated_at).
+  // Rules checked by every reader:  a clamp only ever moves a stamp EARLIER; only for an event that was more than 5 min
+  // ahead of the clamp's own time "at"; never to a stamp later than at + 5 min.  So a clamp can't rewrite normal history.
+  const MAX_CLAMP_ITEMS = 5000, ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+  const isoOk = t => typeof t === "string" && ISO_RE.test(t) && !isNaN(Date.parse(t)), iso = t => new Date(Date.parse(t)).toISOString();
+  function parseClamps(raw) {
+    if (raw === undefined) return { list: [] };
+    if (!Array.isArray(raw)) return { list: [], bad: "clock_clamps is not a list; ignored" };
+    let dropped = 0; const list = [];
+    raw.forEach(k => {
+      const ok = k && typeof k === "object" && typeof k.id === "string" && k.id.length <= 80 && validMachine(k.by) && isoOk(k.at) && Array.isArray(k.items) && k.items.length <= MAX_CLAMP_ITEMS;
+      if (!ok) { dropped++; return; }
+      const items = k.items.filter(it => it && validMachine(it.machine) && typeof it.eid === "string" && it.eid.length > 0 && it.eid.length <= 200 && isoOk(it.ts) && Number.isInteger(it.c) && it.c >= 0)
+        .map(it => { const x = { machine: it.machine, eid: it.eid, ts: iso(it.ts), c: it.c }; if (isoOk(it.from)) x.from = iso(it.from); return x; });
+      const files = (Array.isArray(k.files) ? k.files : []).filter(f => f && typeof f.name === "string" && fileMachine(f.name) && isoOk(f.updated_at)).map(f => ({ name: f.name, updated_at: iso(f.updated_at) }));
+      if (items.length !== k.items.length) dropped++;
+      list.push({ id: k.id, by: k.by, at: iso(k.at), items, files });
+    });
+    return dropped ? { list, bad: `${dropped} clock override record(s) partly or fully unreadable; skipped` } : { list };
+  }
+  // Effective stamps: each clamped event gets the EARLIEST valid clamp naming it (same answer whatever the file order).
+  function applyClamps(events, clamps) {
+    const cand = new Map();
+    (clamps || []).forEach(k => { const at = Date.parse(k.at); (k.items || []).forEach(it => { const key = it.machine + "|" + it.eid; if (!cand.has(key)) cand.set(key, []); cand.get(key).push({ ts: it.ts, c: it.c, at }); }); });
+    if (!cand.size) return events || [];
+    return (events || []).map(e => {
+      const cs = cand.get(e.machine + "|" + e.eid); if (!cs) return e;
+      const ms = Date.parse(e.ts); let best = null;
+      cs.forEach(k => { const to = Date.parse(k.ts);
+        if (!(ms > k.at + FUTURE_MS) || !(to < ms) || to > k.at + FUTURE_MS) return;   // only a stale future stamp, only earlier, never itself in the future
+        if (!best || to < Date.parse(best.ts) || (to === Date.parse(best.ts) && k.c < best.c)) best = k; });
+      return best ? Object.assign({}, e, { ts: best.ts, c: best.c }) : e;
+    });
+  }
+  // A file time acknowledged by a clamp (same file, not later than the acknowledged time) no longer trips the guard.
+  function fileTimeAcked(name, t, clamps) {
+    const ms = Date.parse(t || ""); if (isNaN(ms)) return false;
+    return (clamps || []).some(k => (k.files || []).some(f => f.name === name && ms <= Date.parse(f.updated_at)));
+  }
+  // What is ahead of this clock, per machine: event stamps (count, latest) and file times.  events: effective (clamped) events of
+  // the OTHER machines; fileTimes: {fileName: updated_at} of the other machines' files.  Acknowledged file times are left out.
+  function aheadReport(otherEvents, fileTimes, nowMs, clamps) {
+    const lim = nowMs + FUTURE_MS, by = new Map(), files = [];
+    dedupe(otherEvents || []).forEach(e => { const ms = Date.parse(e.ts); if (!(ms > lim)) return;
+      const o = by.get(e.machine) || { machine: e.machine, kind: "stamps", count: 0, latest: e.ts, aheadMs: 0 };
+      o.count++; if (ms > Date.parse(o.latest)) o.latest = e.ts; o.aheadMs = Date.parse(o.latest) - nowMs; by.set(e.machine, o); });
+    Object.keys(fileTimes || {}).sort().forEach(n => { const t = fileTimes[n], ms = Date.parse(t || "");
+      if (ms > lim && !fileTimeAcked(n, t, clamps)) files.push({ machine: fileMachine(n), kind: "file", file: n, latest: new Date(ms).toISOString(), aheadMs: ms - nowMs }); });
+    const offenders = [...by.values()].sort((a, b) => a.machine < b.machine ? -1 : 1).concat(files);
+    return { offenders, maxAheadMs: offenders.reduce((a, o) => Math.max(a, o.aheadMs), 0) };
+  }
+  // The clamp for the override.  Every live future-dated event (all machines, this one too) is re-stamped, in its current fold
+  // order (so an edit made after seeing a future stamp still comes after it), to just after ITS machine's newest correct stamp
+  // (L), never before its meeting start or entry date, and capped at now (or L, when L is already up to 5 min ahead).  So anything
+  // another computer changed after that computer's clock went wrong now wins, as with Repair (DG5): the safe side.
+  function clampPlan(events, nowMs, opts) {
+    opts = opts || {}; const startOf = opts.startOf, lim = nowMs + FUTURE_MS;
+    const all = dedupe(events), voided = supersededBy(all), live = all.filter(e => !isVoided(voided, e));
+    const fut = live.filter(e => Date.parse(e.ts) > lim).sort(cmp), last = new Map();
+    live.forEach(e => { if (Date.parse(e.ts) > lim) return; const o = last.get(e.machine); if (!o || cmp(e, o) > 0) last.set(e.machine, e); });
+    const gt = (a, b) => a.ms > b.ms || (a.ms === b.ms && a.c > b.c);
+    let prev = null; const items = [], byMachine = {};
+    fut.forEach(e => {
+      const L = last.get(e.machine), lm = L ? { ms: Date.parse(L.ts), c: (L.c || 0) + 1 } : null, lbv = lowerBound(e, startOf);
+      let t = lm || { ms: lbv == null ? nowMs : lbv, c: 0 };
+      if (lm && lbv != null && lbv > lm.ms) t = { ms: lbv, c: 0 };
+      const capMs = Math.max(nowMs, lm ? lm.ms : -Infinity); if (t.ms > capMs) t = lm && lm.ms === capMs ? lm : { ms: capMs, c: 0 };
+      if (prev && !gt(t, prev)) t = { ms: prev.ms, c: prev.c + 1 };
+      prev = t; byMachine[e.machine] = (byMachine[e.machine] || 0) + 1;
+      items.push({ machine: e.machine, eid: e.eid, ts: new Date(t.ms).toISOString(), c: t.c, from: e.ts });
+    });
+    const files = Object.keys(opts.fileTimes || {}).sort().filter(n => Date.parse(opts.fileTimes[n] || "") > lim).map(n => ({ name: n, updated_at: iso(opts.fileTimes[n]) }));
+    const at = new Date(nowMs).toISOString();
+    const clamp = { id: `${opts.by || "x"}.${nowMs.toString(36)}`, by: opts.by, at, items, files };
+    return { clamp, changed: items.length, byMachine, tooMany: items.length > MAX_CLAMP_ITEMS };
+  }
+  // Which entries would show something different after the clamp (shown in the confirm step, so nothing changes silently).
+  function clampPreview(events, clamps, clamp, nowMs, holdHours) {
+    const view = cs => { const q = quarantine(applyClamps(events, cs), nowMs, holdHours); return materialize(fold(q.live)); };
+    const a = view(clamps || []), b = view((clamps || []).concat([clamp]));
+    const ma = new Map(a.entries.map(e => [e.id, canon(e)])), mb = new Map(b.entries.map(e => [e.id, canon(e)])), ids = new Set();
+    new Set([...ma.keys(), ...mb.keys()]).forEach(id => { if (ma.get(id) !== mb.get(id)) ids.add(id); });
+    [["domainMap"], ["flags"]].forEach(([k]) => { const x = a[k] || {}, y = b[k] || {}; new Set(Object.keys(x).concat(Object.keys(y))).forEach(id => { if (canon(x[id]) !== canon(y[id])) ids.add(k + ":" + id); }); });
+    return { changedIds: [...ids].sort() };
+  }
+  // Server time check (00.14.001).  reading = {serverMs, perf} from the hub (GitHub's commit time on a write, or a readable Date
+  // header): the server's clock at the moment performance.now() read perf.  perf is monotonic, so changing the wall clock later
+  // doesn't fool the estimate.  Returns null when there is no reading, or it is older than maxAgeMs.
+  const SERVER_TOL_MS = 2 * 60 * 1000;
+  function serverSkew(reading, nowMs, perfNow, maxAgeMs) {
+    if (!reading || !Number.isFinite(reading.serverMs) || !Number.isFinite(reading.perf) || !Number.isFinite(perfNow)) return null;
+    const age = perfNow - reading.perf; if (age < 0 || age > (maxAgeMs || 10 * 60 * 1000)) return null;
+    const skewMs = nowMs - (reading.serverMs + age);   // > 0: this clock is ahead of the server; < 0: behind
+    return { skewMs, ageMs: age, ok: Math.abs(skewMs) <= SERVER_TOL_MS, source: reading.source || "server" };
   }
   // Fold all events into state: entries id -> data|null (null = removed/tombstone); maps domain -> audience.
   function fold(events) {
@@ -206,5 +309,5 @@
     return out;
   }
   g.DASH = g.DASH || {};
-  g.DASH.sync = { MACHINE_RE, fileName, isTimeFile, validMachine, validEvent, parseTimeFile, fileMachine, clock, futureStamps, quarantine, restamp, clockLooksBehind, adjusted, normalize, canon, FUTURE_MS, serialize, liveReport, dedupe, fold, materialize, diff, migrationEvents, cmp };
+  g.DASH.sync = { MACHINE_RE, fileName, isTimeFile, validMachine, validEvent, parseTimeFile, fileMachine, clock, futureStamps, quarantine, restamp, clockLooksBehind, parseClamps, applyClamps, fileTimeAcked, aheadReport, clampPlan, clampPreview, serverSkew, SERVER_TOL_MS, MAX_CLAMP_ITEMS, adjusted, normalize, canon, FUTURE_MS, serialize, liveReport, dedupe, fold, materialize, diff, migrationEvents, cmp };
 })(typeof window !== "undefined" ? window : globalThis);

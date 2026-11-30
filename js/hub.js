@@ -54,13 +54,19 @@
     const repo = opts.repo, token = opts.token, f = opts.fetch || (typeof fetch !== "undefined" ? fetch.bind(g) : null), branch = opts.branch || null;
     if (repoProblem(repo)) throw new HubError(repoProblem(repo));
     if (!token) throw new HubError("No access token.");
-    const shas = new Map(); let etag = null, listCache = null, repoChecked = false;
+    const shas = new Map(); let etag = null, listCache = null, repoChecked = false, clockRead = null;
+    // 00.14.001: GitHub's own clock, for the clock override's server check.  A browser can't read the Date header of a cross-origin
+    // reply (GitHub doesn't expose it), so the time comes from the commit a write makes (commit.committer.date); a readable Date
+    // header is used too.  perf (performance.now) is monotonic, so a wall-clock change later can't fake the comparison.
+    const perfNow = () => (g.performance && typeof g.performance.now === "function") ? g.performance.now() : Date.now();
+    function noteClock(ms, source) { if (Number.isFinite(ms) && ms > 0) clockRead = { serverMs: ms, perf: perfNow(), source }; }
     const base = `${API}/repos/${repo}`;
     async function call(method, path, body, extra) {
       const headers = Object.assign({ Accept: "application/vnd.github+json", Authorization: "Bearer " + token, "X-GitHub-Api-Version": VER }, extra || {});
       if (body) headers["Content-Type"] = "application/json";
       let r; try { r = await f(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error" }); }
       catch (e) { throw new HubError("Can't reach GitHub (offline, or blocked by a network filter).", 0, "NetworkError"); }
+      try { const d = r && r.headers && r.headers.get("Date"); if (d) noteClock(Date.parse(d), "GitHub Date header"); } catch (e) { /* not readable */ }
       return r;
     }
     async function json(r) { try { return await r.json(); } catch (e) { return null; } }
@@ -104,7 +110,7 @@
         const body = { message: message || "sync", content: b64encode(text) }, sha = shas.get(name);
         if (sha) body.sha = sha; if (branch) body.branch = branch;
         const r = await call("PUT", "/contents/" + encodeURIComponent(name), body);
-        if (r.ok) { const o = await json(r); const ns = o && o.content && o.content.sha; if (ns) shas.set(name, ns); etag = null; return { sha: ns, size: o && o.content ? o.content.size : text.length }; }
+        if (r.ok) { const o = await json(r); try { noteClock(Date.parse(o.commit.committer.date), "GitHub commit time"); } catch (e) { /* no commit time */ } const ns = o && o.content && o.content.sha; if (ns) shas.set(name, ns); etag = null; return { sha: ns, size: o && o.content ? o.content.size : text.length }; }
         const e = explain(r.status, await json(r));
         if (e.name !== "Conflict") throw e;
         // someone changed it: learn the current sha and try again (each machine only writes its own time file, so last write is ours)
@@ -120,7 +126,7 @@
       shas.delete(name); etag = null; return true;
     }
     async function test() { await checkRepo(); return list(); }
-    return { repo, list, read, write, remove, test, shaOf: n => shas.get(n) || null };
+    return { repo, list, read, write, remove, test, shaOf: n => shas.get(n) || null, serverTime: () => clockRead ? Object.assign({}, clockRead) : null };
   }
 
   // ---------- 00.04 N3: opaque hub names ----------
@@ -176,7 +182,7 @@
       return { sha: e.sha, size: text.length };
     }
     async function remove(name, message) { if (name === KEYRING) return c.remove(name, message); const cd = await getCodec(); await c.list(); return c.remove(await cd.nameOf(name), message); }
-    return { repo: c.repo, opaque: true, list, read, write, remove, test: () => c.test(), problems: () => problems.slice(),
+    return { repo: c.repo, opaque: true, list, read, write, remove, test: () => c.test(), problems: () => problems.slice(), serverTime: () => (c.serverTime ? c.serverTime() : null),
       shaOf: n => n === KEYRING ? c.shaOf(n) : (byName.get(n) ? byName.get(n).sha : null), mtimeOf: n => (byName.get(n) ? byName.get(n).mtime : 0) };
   }
 

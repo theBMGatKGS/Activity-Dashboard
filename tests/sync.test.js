@@ -420,4 +420,66 @@ const st = evs => JSON.stringify(Y.materialize(Y.fold(evs)));
   check(Y.liveReport({ at: iso(1) }, iso(48), now, 24) === false, "F5d both stamps: expires at the earlier one (at 1 h, last write 48 h -> ignored)");
   check(Y.liveReport({}, ahead(48), now, 24) === false, "F5e no at and a future last write: ignored");
 }
+
+// ---- 00.14.001: clock override (clamps).  Fictional machines and entries only. ----
+{
+  const now = Date.parse("2026-11-30T18:08:00Z"), H = 3.6e6, at = ms => new Date(ms).toISOString();
+  const ev = (machine, eid, ms, id, min, c) => ({ eid, ts: at(ms), c: c || 0, machine, op: "upsert", id, data: E(id, min) });
+  // The case behind the fix: imac wrote while its clock was 6 h fast; every clock is right now.
+  const imacOk = ev("imac", "imac.ok", now - 30 * H, "i-a", 10), imacFut = ev("imac", "imac.fut", now + 6 * H, "i-b", 20), imacFut2 = ev("imac", "imac.fut2", now + 6 * H + 1000, "i-c", 30);
+  const macNewer = ev("mac", "mac.newer", now - 1 * H, "i-b", 25);          // made later in real time than imac's fast-clock edit
+  const all = [imacOk, imacFut, imacFut2, macNewer];
+  const rep = Y.aheadReport(all.filter(e => e.machine !== "mac"), { "time-imac.json": at(now + 6 * H + 5000) }, now, []);
+  check(rep.offenders.length === 2 && rep.offenders[0].machine === "imac" && rep.offenders[0].count === 2 && Math.round(rep.offenders[0].aheadMs / 60000) === 360 && rep.offenders[1].kind === "file" && rep.offenders[1].file === "time-imac.json",
+    "OV1 aheadReport names the machine, how many stamps, the latest, how far ahead, and the stale file time");
+  check(Y.clockLooksBehind(all.filter(e => e.machine !== "mac"), [], now) === true, "OV1b the old guard trips on the stale stamps (the reported symptom)");
+  const plan = Y.clampPlan(all, now, { by: "mac", fileTimes: { "time-imac.json": at(now + 6 * H + 5000), "time-mac.json": at(now) } });
+  check(plan.changed === 2 && plan.byMachine.imac === 2 && plan.clamp.files.length === 1 && plan.clamp.files[0].name === "time-imac.json" && plan.clamp.by === "mac" && plan.clamp.at === at(now),
+    "OV2 the plan clamps both future stamps and acknowledges only the future file time");
+  check(plan.clamp.items.every(it => Date.parse(it.ts) <= now && Date.parse(it.ts) >= Date.parse(imacOk.ts)) && plan.clamp.items[0].eid === "imac.fut" && (Date.parse(plan.clamp.items[1].ts) > Date.parse(plan.clamp.items[0].ts) || plan.clamp.items[1].c > plan.clamp.items[0].c),
+    "OV3 clamped stamps land after imac's last correct stamp, never after now, in their original order");
+  const eff = Y.applyClamps(all, [plan.clamp]);
+  check(Y.aheadReport(eff.filter(e => e.machine !== "mac"), { "time-imac.json": at(now + 6 * H + 5000) }, now, [plan.clamp]).offenders.length === 0 && !Y.clockLooksBehind(eff.filter(e => e.machine !== "mac"), [], now),
+    "OV4 after the override nothing is ahead: the guard no longer trips");
+  const before = view(Y.quarantine(all, now, 24).live), after = view(eff);
+  check(before.entries.find(e => e.id === "i-b").minutes === 20 && after.entries.find(e => e.id === "i-b").minutes === 25, "OV5 a stale future stamp no longer beats the newer edit (mac's 25 wins over imac's fast-clock 20)");
+  const pv = Y.clampPreview(all, [], plan.clamp, now, 24);
+  check(pv.changedIds.length === 1 && pv.changedIds[0] === "i-b", "OV6 the confirm step lists exactly the entries that will show something different");
+  // Infected edit: mac saw imac's future stamp, so its own edit was stamped just after it.  The order survives the override.
+  const macInf = { eid: "mac.inf", ts: imacFut2.ts, c: 1, machine: "mac", op: "upsert", id: "i-c", data: E("i-c", 35) };
+  const all2 = [imacOk, imacFut, imacFut2, macNewer, ev("mac", "mac.ok", now - 2 * H, "i-z", 1), macInf], p2 = Y.clampPlan(all2, now, { by: "mac" });
+  check(p2.changed === 3 && view(Y.applyClamps(all2, [p2.clamp])).entries.find(e => e.id === "i-c").minutes === 35, "OV7 an edit made after seeing a future stamp still beats it after the override");
+  // New edits after the override beat the clamped stamps (the hybrid clock no longer runs hours ahead).
+  { const k = Y.clock(), eff2 = Y.applyClamps(all2, [p2.clamp]); k.observe(eff2); const st = k.tick(now + 1000);
+    check(Date.parse(st.ts) <= now + 1000 && eff2.every(e => Y.cmp(e, { ts: st.ts, c: st.c, machine: "mac", eid: "zzz" }) < 0), "OV8 a new edit after the override is stamped at real time and wins"); }
+  // Guard: a clamp can only move a stale FUTURE stamp EARLIER.
+  const forged = { id: "x.1", by: "workpc", at: at(now), files: [], items: [{ machine: "mac", eid: "mac.newer", ts: at(now - 50 * H), c: 0 }, { machine: "imac", eid: "imac.fut", ts: at(now + 7 * H), c: 0 }, { machine: "imac", eid: "imac.fut2", ts: at(now + 3 * H), c: 0 }] };
+  const effF = Y.applyClamps(all, [forged]);
+  check(effF.find(e => e.eid === "mac.newer").ts === macNewer.ts && effF.find(e => e.eid === "imac.fut").ts === imacFut.ts && effF.find(e => e.eid === "imac.fut2").ts === imacFut2.ts,
+    "OV9 a clamp can't touch a normal stamp, can't move a stamp later, and can't leave one in the future");
+  const late = { id: "y.1", by: "workpc", at: at(now + 7 * H), files: [], items: [{ machine: "imac", eid: "imac.fut", ts: at(now), c: 0 }] };
+  check(Y.applyClamps(all, [late]).find(e => e.eid === "imac.fut").ts === imacFut.ts, "OV9b a clamp only applies to a stamp that was more than 5 min ahead of the clamp's own time");
+  const a1 = view(Y.applyClamps(all2, [plan.clamp, p2.clamp])), a2 = view(Y.applyClamps(all2, [p2.clamp, plan.clamp]));
+  check(JSON.stringify(a1) === JSON.stringify(a2), "OV10 the same clamps in any order give the same result on every machine");
+  // File times: an acknowledged stale file time stops tripping the guard; a later one trips it again.
+  check(Y.fileTimeAcked("time-imac.json", at(now + 6 * H), [plan.clamp]) && !Y.fileTimeAcked("time-imac.json", at(now + 7 * H), [plan.clamp]) && !Y.fileTimeAcked("time-imac-Copy.json", at(now + 6 * H), [plan.clamp]),
+    "OV11 a stale file time is acknowledged only for that file and only up to the acknowledged time");
+  // Held (more than 24 h ahead, e.g. a year-wrong clock) stamps come back in once clamped.
+  const far = ev("imac", "imac.far", Date.parse("2099-01-01T00:00:00Z"), "i-far", 7), p3 = Y.clampPlan([imacOk, far], now, { by: "mac" });
+  check(view(Y.quarantine([imacOk, far], now, 24).live).entries.every(e => e.id !== "i-far") && view(Y.quarantine(Y.applyClamps([imacOk, far], [p3.clamp]), now, 24).live).entries.some(e => e.id === "i-far" && e.minutes === 7),
+    "OV12 a held far-future change counts again after the override");
+  // File format: written and read back; older files have no clamps; junk is dropped with a warning.
+  const txt = Y.serialize("mac", [macNewer], at(now), [], [plan.clamp]), r = Y.parseTimeFile(txt, "time-mac.json");
+  check(r.clamps.length === 1 && JSON.stringify(r.clamps[0]) === JSON.stringify(plan.clamp) && !r.bad, "OV13 a clamp survives serialize and parseTimeFile unchanged");
+  check(Y.parseTimeFile(Y.serialize("mac", [macNewer], at(now)), "time-mac.json").clamps.length === 0 && !("clock_clamps" in JSON.parse(Y.serialize("mac", [], at(now), [], []))), "OV14 no clamps: no clock_clamps field (older builds read the file as before)");
+  const junk = JSON.parse(txt); junk.clock_clamps.push({ id: 5 }, { id: "z", by: "mac", at: "nope", items: [] }); junk.clock_clamps[0].items.push({ machine: "BAD-NAME", eid: "e", ts: at(now), c: 0 });
+  const rj = Y.parseTimeFile(JSON.stringify(junk), "time-mac.json");
+  check(rj.clamps.length === 1 && rj.clamps[0].items.length === 2 && /clock override/.test(rj.bad || "") && rj.events.length === 1, "OV15 malformed clamp records and items are skipped with a warning; events still load");
+  // Server check (GitHub's clock): monotonic, tolerant to 2 min, stale readings ignored.
+  check(Y.serverSkew({ serverMs: now - 1000, perf: 5000, source: "GitHub commit time" }, now + 1000, 6000).ok === true, "OV16 this clock within 2 min of the server: OK");
+  { const s7 = Y.serverSkew({ serverMs: now, perf: 1000 }, now - 7 * 60000, 1000); check(s7 && s7.ok === false && s7.skewMs < 0 && Math.round(-s7.skewMs / 60000) === 7, "OV17 7 min behind the server: refused, and reported as behind"); }
+  check(Y.serverSkew({ serverMs: now, perf: 0 }, now + 3 * H, 3 * H) === null && Y.serverSkew({ serverMs: now, perf: 0 }, now + 3 * H, 3 * H, 4 * H).ok === true && Y.serverSkew(null, now, 0) === null,
+    "OV18b stale or missing server readings give no verdict");
+  check(Y.serverSkew({ serverMs: now, perf: 1000 }, now + 60 * 60000, 1000 + 60 * 1000).ok === false, "OV19 moving the wall clock an hour after the reading can't fake agreement (perf is monotonic)");
+}
 console.log(`\n${pass}/${pass + fail} passed`); if (fail) process.exit(1);

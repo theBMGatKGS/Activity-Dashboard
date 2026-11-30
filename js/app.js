@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.14.000_261129";
+  const REV = "00.14.001_261130";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -47,6 +47,7 @@
     if (S.vault.kr && S.vault.key) await cleanupExampleHistory();   // 00.09.001: once
     { const cb = await DB.get("clearBase"); S.clearBase = cb && typeof cb.day === "string" && Array.isArray(cb.ids) ? cb : null; }   // 00.05.003: Today's Clear baseline {day, ids} (this computer only)
     S.own = (await DB.get("ownEvents")) || [];
+    S.myClamps = R2.parseClamps((await DB.get("clockClamps")) || []).list;   // 00.14.001: this computer's clock overrides (also in its time file)
     recompute();
     let raw = null, from = "";
     if (S.dir && S.vault.kr && S.vault.key) await adoptPlainSnapshots();   // 00.09.001: newer plain deliveries are encrypted first, then read
@@ -259,12 +260,14 @@
   // This machine writes only Data/time-<machine>.json; it reads every Data/time-*.json (conflict copies too) and folds
   // them with DASH.sync (last writer wins per entry: timestamp, then machine name). IndexedDB keeps a cache + this machine's events.
   const R2 = DASH.sync, POLL_MS = (CFG.pollSeconds || 60) * 1000;
-  Object.assign(S, { unsyncedStores: new Set(), pendingHeld: false, saveProblems: {}, clock: R2.clock(), future: [], fileProblems: {}, machine: null, own: [], fileEvents: {}, seen: {}, problems: [], dir: null, dirStored: null, granted: false, lastSync: null, machines: [], view0: { entries: [], removedCal: [], domainMap: {} } });
+  Object.assign(S, { unsyncedStores: new Set(), pendingHeld: false, saveProblems: {}, clock: R2.clock(), future: [], fileProblems: {}, machine: null, own: [], fileEvents: {}, seen: {}, problems: [], myClamps: [], fileClamps: {}, dir: null, dirStored: null, granted: false, lastSync: null, machines: [], view0: { entries: [], removedCal: [], domainMap: {} } });
   const isExample = () => S.snap && S.snap.example && !S.allowExampleWrites;
+  function allClamps() { const seen = new Set(), out = []; (S.myClamps || []).concat(...Object.values(S.fileClamps || {})).forEach(k => { if (k && !seen.has(k.by + "|" + k.id)) { seen.add(k.by + "|" + k.id); out.push(k); } }); return out; }
   function learned(rules) { const d = (rules && rules.domainMap) || {}, b = R.DEFAULT_RULES.domainMap, o = {}; Object.keys(d).forEach(k => { if (b[k] !== d[k]) o[k] = d[k]; }); return o; }
   function recompute() {
     // D5: stamps more than holdHours ahead are held: not applied and not seen by the clock until real time catches up.
-    const q = R2.quarantine(S.own.filter(e => e.machine === S.machine).concat(...Object.values(S.fileEvents)), Date.now(), CFG.holdHours || 24);
+    // 00.14.001: clock overrides (clamps) from every time file re-stamp stale future-dated events before anything else looks at them.
+    const q = R2.quarantine(R2.applyClamps(S.own.filter(e => e.machine === S.machine).concat(...Object.values(S.fileEvents)), allClamps()), Date.now(), CFG.holdHours || 24);
     const all = q.live, st = R2.fold(all), m = R2.materialize(st);
     S.clock.observe(all); S.held = R2.dedupe(q.held); S.future = R2.futureStamps(all, Date.now(), S.machine); S.removedIds = new Set(m.removedIds);
     const rep = {}; S.future.concat(S.held).forEach(e => { if (e.machine === S.machine) return; const a = Math.round((Date.parse(e.ts) - Date.now()) / 60000); rep[e.machine] = Math.max(rep[e.machine] || 0, a); });
@@ -309,7 +312,7 @@
     if (!S.dir || !S.granted || isExample() || locked()) return;
     const inner = R2.fileName(S.machine), name = S.vault.kr ? inner + ENC : inner;   // 00.03: encrypted folder → time-<machine>.json.enc
     try {
-      let text = R2.serialize(S.machine, S.own, new Date().toISOString(), S.myReports);
+      let text = R2.serialize(S.machine, S.own, new Date().toISOString(), S.myReports, S.myClamps);
       if (S.vault.kr) text = await V.encrypt(S.vault.key, S.vault.kr, "time", text);
       const f = await writeText(name, text); S.seen[name] = f.lastModified + ":" + f.size; S.fileEvents[inner] = S.own.filter(e => e.machine === S.machine); delete S.fileProblems[name];
       if (S.hub && !S.hubOnly && S.vault.kr) { try { await S.hub.write(name, text, "sync", { mtime: Number(f.lastModified) || Date.now() }); delete S.hubState.pending; } catch (e) { S.hubState.pending = true; S.hubState.error = e.message || String(e); } }
@@ -344,16 +347,79 @@
     recompute();
   }
   // D5 repair: re-stamp this machine's own future stamps at now (new events), write the file, reload.
+  // 00.14.001: stamps are read through the clock overrides (clamps), and when the DG5c guard trips the clock override dialog opens.
+  const startOfCal = () => { const cal = S.snap ? S.snap.calendar : []; return id => { const ev = cal.find(x => x.id === id); return ev ? { start: ev.start, end: ev.end } : null; }; };
+  function aheadNow(now) {
+    const cl = allClamps(), others = R2.applyClamps([].concat(...Object.values(S.fileEvents)).filter(e => e.machine !== S.machine), cl);
+    const times = {}; Object.entries(S.fileUpdated || {}).forEach(([n, t]) => { if (!n.startsWith("picked:") && R2.fileMachine(n) !== S.machine && t) times[n] = t; });
+    return Object.assign(R2.aheadReport(others, times, now, cl), { fileTimes: times });
+  }
+  function adoptOwnClamps(list) {
+    const have = new Set((S.myClamps || []).map(k => k.id)), add = (list || []).filter(k => k.by === S.machine && !have.has(k.id));
+    if (add.length) { S.myClamps = (S.myClamps || []).concat(add); track(DB.set("clockClamps", S.myClamps)); }
+  }
   async function repairClock() {
-    const now = Date.now(), others = [].concat(...Object.values(S.fileEvents)).filter(e => e.machine !== S.machine);
-    const otherTimes = Object.entries(S.fileUpdated || {}).filter(([n]) => R2.fileMachine(n) !== S.machine).map(([, t]) => t);
-    if (R2.clockLooksBehind(others, otherTimes, now)) {   // DG5c: repairing with a slow clock would back-date your edits
-      banner("⚠ Repair refused: this computer's clock looks behind another machine's (a stamp or file time from it is more than 5 min ahead). Set the date and time to automatic on both computers, then try again.", true); return; }
-    const cal = S.snap ? S.snap.calendar : [], startOf = id => { const ev = cal.find(x => x.id === id); return ev ? { start: ev.start, end: ev.end } : null; };
-    const r = R2.restamp(S.own, S.machine, R2.clock(), now, startOf);
-    if (!r.changed) { toast("No time stamps from this computer are ahead of its clock. Nothing to repair."); return; }
-    if (!confirm(`Re-stamp ${r.changed} change(s) made on this computer while its clock was ahead? They are placed right after this computer's last correct stamp (${new Date(r.at).toLocaleString()}), so anything the other computer changed since then still wins. Do this only after this clock is set correctly.`)) return;
-    S.own = r.events; await DB.set("ownEvents", S.own); await writeOwn(); toast(`Re-stamped ${r.changed}. Reloading…`); setTimeout(reloadSafely, 600);
+    const now = Date.now(), ah = aheadNow(now);
+    if (ah.offenders.length) {   // DG5c: repairing with a slow clock would back-date your edits
+      banner(`⚠ Repair refused: this computer's clock looks behind another machine's (a stamp or file time from it is more than 5 min ahead: ${aheadText(ah)}). Set the date and time to automatic on both computers, then try again.  If every clock is already right, use "My clocks are correct, repair anyway" in the dialog.`, true);
+      return clockOverride(ah); }
+    return repairOwn(now, true);
+  }
+  // Re-stamp this computer's own stamps that are still future-dated after the clamps (DG5).  ask=false: the override already confirmed.
+  async function repairOwn(now, ask) {
+    const eff = R2.applyClamps(S.own, allClamps()), r = R2.restamp(eff, S.machine, R2.clock(), now, startOfCal());
+    if (!r.changed) { if (ask) toast("No time stamps from this computer are ahead of its clock. Nothing to repair."); return 0; }
+    if (ask && !confirm(`Re-stamp ${r.changed} change(s) made on this computer while its clock was ahead? They are placed right after this computer's last correct stamp (${new Date(r.at).toLocaleString()}), so anything the other computer changed since then still wins. Do this only after this clock is set correctly.`)) return 0;
+    const have = new Set(S.own.map(e => e.eid)), fresh = r.events.filter(e => e.sup && !have.has(e.eid)), gone = new Set(fresh.map(e => e.sup));
+    S.own = R2.dedupe(S.own.filter(e => !gone.has(e.eid)).concat(fresh)); await DB.set("ownEvents", S.own);   // as before: the originals leave this file; "sup" voids any copy elsewhere
+    if (ask) { await writeOwn(); toast(`Re-stamped ${r.changed}. Reloading…`); setTimeout(reloadSafely, 600); }
+    return r.changed;
+  }
+  const dur = ms => { const m = Math.round(Math.abs(ms) / 60000); if (m < 60) return `${m} min`; const h = Math.floor(m / 60), d = Math.floor(h / 24); return d >= 2 ? `${d} days ${h % 24} h` : `${h} h ${m % 60} min`; };
+  const clockWhen = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  function aheadText(ah) { return ah.offenders.map(o => o.kind === "file" ? `${o.machine} file time ${dur(o.aheadMs)} ahead` : `${o.machine} ${o.count} stamp${o.count > 1 ? "s" : ""} up to ${dur(o.aheadMs)} ahead`).join("; "); }
+  // Server check: GitHub's clock (when GitHub sync is on).  No fresh reading: one normal sync write of this computer's own time file.
+  async function serverClockCheck() {
+    const read = () => R2.serverSkew(S.hub && S.hub.serverTime ? S.hub.serverTime() : null, Date.now(), performance.now());
+    let sk = read(); if (sk || !S.hub) return sk;
+    try { await writeOwn(); } catch (e) { /* reported by writeOwn */ }
+    return read();
+  }
+  async function logOverride(entry) { try { const l = (await DB.get("clockOverrideLog")) || []; l.push(entry); await DB.set("clockOverrideLog", l.slice(-50)); } catch (e) { /* the clamp in the time file is the lasting record */ } }
+  // 00.14.001: the clock override.  Shows which computer and stamp are ahead and by how much; "My clocks are correct, repair anyway"
+  // clamps every live future-dated stamp (all computers) to now in fold order, after each computer's last correct stamp, logs it
+  // (this computer's time file and an encrypted local log), and then runs Repair.  Refused when GitHub's clock says this one is off.
+  async function clockOverride(ah) {
+    const blocked = locked() ? "Unlock the Data folder first (the override is saved in your encrypted time file)." : isExample() ? "Example data is showing; there is nothing to repair." : !S.dir ? "Connect the Data folder first." : null;
+    const sk = blocked ? null : await serverClockCheck(), now = Date.now();
+    const evAll = () => S.own.filter(e => e.machine === S.machine).concat(...Object.values(S.fileEvents));
+    const planFor = t => R2.clampPlan(R2.applyClamps(evAll(), allClamps()), t, { by: S.machine, startOf: startOfCal(), fileTimes: aheadNow(t).fileTimes });
+    const plan = planFor(now), prev = R2.clampPreview(evAll(), allClamps(), plan.clamp, now, CFG.holdHours || 24);
+    const wrong = sk && !sk.ok, why = blocked || (wrong ? `This computer's clock is ${dur(sk.skewMs)} ${sk.skewMs < 0 ? "behind" : "ahead of"} GitHub's clock (${esc(sk.source)}).  Set the date and time to automatic here, then try again.  The override is refused.` : plan.tooMany ? `Too many future stamps (${plan.changed}) for one override; ask for help.` : null);
+    const rows = ah.offenders.map(o => `<li><b>${esc(o.machine)}</b>: ${o.kind === "file" ? `file <code>${esc(o.file)}</code> last written ${esc(clockWhen(o.latest))}` : `${o.count} change stamp${o.count > 1 ? "s" : ""}, latest ${esc(clockWhen(o.latest))}`}, <b>${dur(o.aheadMs)} ahead</b> of this clock</li>`).join("");
+    const srv = sk ? (sk.ok ? `✓ This clock matches GitHub's clock (${esc(sk.source)}) within ${Math.max(1, Math.round(Math.abs(sk.skewMs) / 1000))} s.` : `✕ ${why}`)
+      : S.hub ? "⚠ GitHub's clock couldn't be read just now, so this clock isn't confirmed.  Compare it with time.gov before you go on." : "⚠ No server check: GitHub sync is off, so the dashboard can't confirm this clock.  Compare it with time.gov (or another trusted clock) before you go on.";
+    const mine = Object.entries(plan.byMachine).map(([m, n]) => `${esc(m)} ${n}`).join(", ") || "none";
+    const nChg = prev.changedIds.length;
+    const ok = await dialog("clockoverride", `<b class="vt">⚠ Repair refused: another computer's clock looks ahead</b>
+      <p>This computer's clock reads ${esc(clockWhen(now))}.  These stamps are more than 5 minutes ahead of it:</p><ul id="co-list">${rows}</ul>
+      <p id="co-server">${srv}</p>
+      <p>If every clock is right now, those stamps were written while a clock was fast (for example a computer that boots with its built-in clock on local time), and they would keep blocking Repair and keep beating newer edits.  <b>My clocks are correct, repair anyway</b> re-stamps the ${plan.changed} future-dated change${plan.changed === 1 ? "" : "s"} (${mine}) to now or earlier, in their current order, right after each computer's last correct stamp, so anything changed after that point still wins.  ${nChg ? `<b>${nChg} entr${nChg === 1 ? "y" : "ies"} will then show a newer edit</b> instead of the future-dated one.` : "No entry changes what it shows."}  Stale file times are acknowledged.  Nothing is deleted.  The override is logged in this computer's encrypted time file and every computer applies it on its next sync.  Then Repair runs.</p>
+      ${why && !wrong ? `<p class="verr" id="co-why">${esc(why)}</p>` : ""}
+      <div class="vbtns"><button class="btn" id="co-cancel">Cancel</button><button class="btn primary" id="co-ok"${why ? " disabled" : ""}>My clocks are correct, repair anyway</button></div>`,
+    (d, done) => { d.querySelector("#co-cancel").onclick = () => done(false); d.querySelector("#co-ok").onclick = () => done(true); });
+    const base = { at: new Date().toISOString(), by: S.machine, offenders: ah.offenders.map(o => ({ machine: o.machine, kind: o.kind, latest: o.latest, ahead_min: Math.round(o.aheadMs / 60000) })), server: sk ? { source: sk.source, skew_s: Math.round(sk.skewMs / 1000) } : null };
+    if (wrong) { await logOverride(Object.assign(base, { result: "refused: this clock disagrees with the server" })); return; }
+    if (!ok || why) { await logOverride(Object.assign(base, { result: "cancelled" })); return; }
+    const t = Date.now(), sk2 = S.hub && S.hub.serverTime ? R2.serverSkew(S.hub.serverTime(), t, performance.now()) : null;
+    if (sk2 && !sk2.ok) { banner(`⚠ Override refused: this computer's clock is ${dur(sk2.skewMs)} ${sk2.skewMs < 0 ? "behind" : "ahead of"} GitHub's.  Set it to automatic.`, true); await logOverride(Object.assign(base, { result: "refused: this clock disagrees with the server" })); return; }
+    const p2 = planFor(t);
+    if (!p2.changed && !p2.clamp.files.length) { toast("Nothing is ahead any more. Nothing to override."); return; }
+    S.myClamps = (S.myClamps || []).concat([p2.clamp]); await DB.set("clockClamps", S.myClamps);
+    await logOverride(Object.assign(base, { result: "applied", clamp: p2.clamp.id, restamped: p2.byMachine, files: p2.clamp.files.map(f => f.name), entries_changed: nChg }));
+    recompute(); const own = await repairOwn(t, false);
+    await writeOwn(); const b = $("#banner"); if (b && /Repair refused/.test(b.textContent)) { b.textContent = ""; b.className = "hidden"; }
+    toast(`Clock override applied: re-stamped ${p2.changed}${own ? ` (+${own} repaired)` : ""}. Reloading…`); setTimeout(reloadSafely, 600);
   }
   function askMachine() {
     return new Promise(res => {
@@ -930,7 +996,8 @@
         if (purpose === "revenue" && !isEnc) { S.fileProblems[name] = `${name}: plaintext; the revenue feed is only read encrypted (File → Encryption…)`; continue; }
         try {
           if (isEnc) r.text = await V.decrypt(S.vault.key, S.vault.kr, r.text, purpose);
-          if (purpose === "time") { const p = R2.parseTimeFile(r.text, inner); if (p.bad) S.fileProblems[name] = p.bad; S.fileEvents[inner] = p.events; (S.fileReports = S.fileReports || {})[inner] = p.reports || []; (S.fileUpdated = S.fileUpdated || {})[inner] = p.updated_at; changed = true; }
+          if (purpose === "time") { const p = R2.parseTimeFile(r.text, inner); if (p.bad) S.fileProblems[name] = p.bad; S.fileEvents[inner] = p.events; (S.fileReports = S.fileReports || {})[inner] = p.reports || []; (S.fileUpdated = S.fileUpdated || {})[inner] = p.updated_at; S.fileClamps[inner] = p.clamps || [];
+            if (R2.fileMachine(inner) === S.machine) adoptOwnClamps(p.clamps); changed = true; }
           else if (purpose === "log") logObj = parseLogJs(r.text);
           else if (purpose === "revenue") { /* autoloadRevenue reads revenue-potential.js.enc after this pass */ }
           else if (FEED_READ[purpose]) { const raw = JSON.parse(r.text); FEED_READ[purpose](raw); feeds[purpose] = raw; }
@@ -965,6 +1032,7 @@
     const ownFile = S.fileEvents[R2.fileName(S.machine)] || [], inFile = new Set(ownFile.map(e => e.eid));
     if (S.own.some(e => !inFile.has(e.eid))) { await writeOwn(); }
     if (S.fileReports) Object.keys(S.fileReports).forEach(n => { if (!names.has(n)) delete S.fileReports[n]; });
+    Object.keys(S.fileClamps).forEach(n => { if (!n.startsWith("picked:") && !names.has(n)) delete S.fileClamps[n]; });
     if (changed || extra.length || (S.held && S.held.length)) recompute();
     if (snapRaw && S.snap && (S.snap.example || snapRaw.generated_at !== S.snap.raw_generated_at)) await useSnapshot(snapRaw, "Inbox Exporter snapshot");
     if (logObj) importLog("notebook-log.js", logObj.lines.join("\n"), true);

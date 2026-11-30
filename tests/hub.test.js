@@ -158,5 +158,13 @@ function memDir(init) { const m = new Map(Object.entries(init || {})), mt = new 
     q = await H.mirror(memDir({ "keyring.json": KR, "links.json.enc": lenv, "events-store.json.enc": lenv }), c15, Object.assign({}, OL, { isData: n => H.dataName(n) && !/^(links|events-store)\.json\.enc$/.test(n) }));
     check(!q.up.includes("links.json.enc") && !q.up.includes("events-store.json.enc"), "R15 isData filter (example mode): links and events are not mirrored");
   }
+  // 00.14.001: GitHub's clock for the clock override's server check (commit time of a write; a readable Date header too)
+  {
+    const srvNow = Date.parse("2026-11-30T18:08:00Z"), gS = fakeGitHub({ serverNow: () => srvNow }), raw = H.client({ repo: REPO, token: TOK, fetch: gS.fetch }), cS = H.opaque(raw, getCd);
+    check(raw.serverTime() === null && cS.serverTime() === null, "CK1 no server time before any write");
+    await cS.write("time-pc.json.enc", env); const st = cS.serverTime();
+    check(st && st.serverMs === srvNow && st.source === "GitHub commit time" && Number.isFinite(st.perf), "CK2 a write records GitHub's commit time, with a monotonic read time; the opaque hub passes it through");
+    const before = gS.log.length; cS.serverTime(); check(gS.log.length === before, "CK3 reading the server time makes no request");
+  }
   console.log(`\n${pass}/${pass + fail} passed`); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
