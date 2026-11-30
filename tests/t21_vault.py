@@ -108,6 +108,19 @@ with sync_playwright() as p:
     third = page("laptop2"); third.wait_for_selector("#vaultunlock"); third.fill("#vault-pass", PASS1); third.click("#vault-ok")
     third.wait_for_function("() => document.querySelector('#vault-err').textContent.includes('Wrong')", timeout=20000); check(True, "after the change: the old passphrase is refused")
     third.fill("#vault-pass", PASS2); third.click("#vault-ok"); ready(third); check(third.evaluate(TOT) == pc.evaluate(TOT), "after the change: the new passphrase opens it on a third machine")
+    # --- 00.14.001 (QA L2): a clock override in an encrypted folder backs up the time file encrypted, like the time file itself
+    third.evaluate("""(async () => { const S = DASH.app.state; S.own.push({ eid: 'laptop2.st', ts: new Date(Date.now() + 3600e3).toISOString(), c: 0, machine: 'laptop2', op: 'upsert', id: 'i-enc-st',
+      data: { date: '2026-10-19', minutes: 6, audience: 'Owner/operator', subject: 'Account strategy', source: 'manual', confirmed: true } }); await DASH.app.writeOwn(); })()""")
+    pc.evaluate("DASH.app.syncNow()"); pc.evaluate("DASH.app.flush()")
+    pc.evaluate("document.querySelector('[data-act=repairClock]').click()"); pc.wait_for_selector("#clockoverride")
+    check(pc.is_enabled("#co-ok") and "Allowed because laptop2" in pc.inner_text("#co-server"), "encrypted override: allowed (laptop2 has since saved with a current clock)")
+    with pc.expect_navigation(): pc.click("#co-ok")
+    pc.wait_for_selector(".tile"); ready(pc)
+    names = sorted(os.listdir(data)); bks = [n for n in names if n.startswith("clock-backup-")]
+    check(len(bks) == 1 and bks[0].endswith(".json.enc") and json.loads((data / bks[0]).read_text()).get("kind") == "dash-encrypted" and "clock_clamps" not in (data / "time-workpc.json.enc").read_text(),
+          f"encrypted override: the backup is clock-backup-*.json.enc (an envelope), and the clamp is only inside the encrypted time file ({bks})")
+    leaks, plain, _ = cache_clean(pc, ["laptop2.st"]); check(not leaks and not plain, f"encrypted override: clockClamps, clockOverrideLog and clockOverrideBackups are encrypted in the browser cache ({plain})")
+    check(pc.evaluate("DASH.app.state.entries.some(e => e.id === 'i-enc-st' && e.minutes === 6)") and mac.evaluate("DASH.app.syncNow().then(() => DASH.app.state.entries.some(e => e.id === 'i-enc-st'))"), "encrypted override: the clamped change counts on both machines")
     # --- plaintext snapshot dropped in later (e.g. by an exporter) is encrypted and removed
     snap2 = dict(snap, generated_at="2026-10-19T07:45:00-05:00"); (data / "inbox-snapshot.json").write_text(json.dumps(snap2))   # 00.09.001: before the 08:00 test clock (F1 refuses future-dated snapshots)
     mac.evaluate("DASH.app.syncNow()"); mac.evaluate("DASH.app.flush()")

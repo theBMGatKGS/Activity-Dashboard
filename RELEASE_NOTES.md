@@ -2,8 +2,9 @@
 
 ## 00.14.001_261130 (Nov 30 2026)
 - **File → Repair clock stamps…** no longer stays blocked after a computer's clock was fast for a while.  When Repair is refused, a dialog shows which computer is ahead, which stamp or file, and by how much.
-- If every clock is right, choose **My clocks are correct, repair anyway**.  The stale future-dated changes are re-stamped to now or earlier, in their original order, and the dialog first tells you how many entries will then show a newer edit.  The override is logged in your encrypted time file, and Repair runs.
-- With GitHub sync on, the dashboard compares this computer's clock with GitHub's first and refuses the override if they differ by more than 2 minutes.
+- The override runs only when this computer's clock is shown to be right.  With GitHub sync on, GitHub's clock is checked.  Without it, the computer that looks ahead must have saved its time file since with a correct clock: open the dashboard there and make any change, then try again.
+- Click **My clocks are correct, repair anyway** to apply.  Enter and Space don't apply it, and Escape closes the dialog.  Your time file is backed up first.  The stale future-dated changes are re-stamped to now or earlier, in their original order, and the dialog first tells you how many entries will then show a newer edit.
+- **File → Undo last clock override…** takes it back on every computer.
 
 ## 00.14.000_261129 (Nov 29 2026)
 - New **Insights** tab (after Kanban) and a standalone `insights.html` wall: a sphere of your accounts, contacts, projects, trips and health, with Day, Week, Month and Year windows and Dynamic or Calm motion.

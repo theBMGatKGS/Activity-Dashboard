@@ -482,4 +482,62 @@ const st = evs => JSON.stringify(Y.materialize(Y.fold(evs)));
     "OV18b stale or missing server readings give no verdict");
   check(Y.serverSkew({ serverMs: now, perf: 1000 }, now + 60 * 60000, 1000 + 60 * 1000).ok === false, "OV19 moving the wall clock an hour after the reading can't fake agreement (perf is monotonic)");
 }
+
+// ---- 00.14.001 re-review: QA M1 (gate), undo (revokes), L1 (reader checks).  Fictional machines and entries only. ----
+{
+  const real = Date.parse("2026-11-30T18:00:00Z"), H = 3.6e6, at = ms => new Date(ms).toISOString();
+  const ev = (machine, eid, ms, id, min, extra) => Object.assign({ eid, ts: at(ms), c: 0, machine, op: "upsert", id, data: E(id, min, { date: "2026-11-30" }) }, extra || {});
+  // QA probe P2: alpha's clock is 3 h SLOW.  beta is right and made the genuinely newer edit (50) after alpha's (40).
+  const alphaNow = real - 3 * H;
+  const a40 = ev("alpha", "alpha.40", alphaNow - 60000, "i-p", 40), b50 = ev("beta", "beta.50", real - 30000, "i-p", 50), bOld = ev("beta", "beta.old", real - 30 * H, "i-q", 1);
+  const evs = [a40, b50, bOld], betaFile = { "time-beta.json": at(real - 20000) };   // beta saved with its (correct) clock = 3 h ahead of alpha's
+  const rep = Y.aheadReport(evs.filter(e => e.machine !== "alpha"), betaFile, alphaNow, []);
+  check(rep.offenders.some(o => o.machine === "beta"), "OV20 QA P2: on alpha's slow clock beta looks ahead (the same symptom as the reported case)");
+  const gNoHub = Y.overrideGate({ hubOn: false, offenders: rep.offenders, fileTimes: betaFile, nowMs: alphaNow, final: true });
+  check(!gNoHub.ok && gNoHub.unproven.includes("beta"), "OV21 QA P2, GitHub sync off: the override is REFUSED (beta's own file time is ahead too, so nothing proves alpha's clock right)");
+  const sk = Y.serverSkew({ serverMs: real, perf: 1000, source: "GitHub commit time" }, alphaNow, 1000);
+  check(!Y.overrideGate({ hubOn: true, skew: sk, offenders: rep.offenders, fileTimes: betaFile, nowMs: alphaNow, final: true }).ok && sk.skewMs < 0, "OV22 QA P2, GitHub sync on: GitHub's clock shows alpha 3 h behind, so the override is REFUSED");
+  check(Y.overrideGate({ hubOn: true, skew: null, offenders: rep.offenders, nowMs: alphaNow, final: true }).ok === false && Y.overrideGate({ hubOn: true, skew: null, offenders: rep.offenders, nowMs: alphaNow }).pending === true,
+    "OV23 GitHub sync on but no reading: refused on Apply (the dialog may only offer to read it)");
+  check(view(Y.quarantine(evs, alphaNow, 24).live).entries.find(e => e.id === "i-p").minutes === 50, "OV24 and so beta's newer 50 keeps winning (QA saw 40 after the old override)");
+  // The reported case: imac WAS fast, its stale stamps remain, but imac has since saved with a correct clock -> allowed without GitHub.
+  const iStale = ev("imac", "imac.st", real + 6 * H, "i-r", 20), iFile = { "time-imac.json": at(real - 60000) };
+  const rep2 = Y.aheadReport([iStale], iFile, real, []);
+  const g2 = Y.overrideGate({ hubOn: false, offenders: rep2.offenders, fileTimes: iFile, nowMs: real, final: true });
+  check(g2.ok && g2.mode === "files", "OV25 GitHub sync off, but every machine that looks ahead has since saved with a current file time: allowed");
+  check(!Y.overrideGate({ hubOn: false, offenders: rep2.offenders, fileTimes: { "time-imac.json": at(real + 6 * H) }, nowMs: real, final: true }).ok
+    && !Y.overrideGate({ hubOn: false, offenders: rep2.offenders, fileTimes: { "time-imac-Copy.json": at(real) }, nowMs: real, final: true }).ok, "OV26 a future file time, or only a conflict copy, proves nothing: refused");
+  // Undo: a revoke from the clamp's own machine drops it everywhere; a revoke from another machine doesn't.
+  const mOk = ev("mac", "mac.ok", real - 2 * H, "i-z", 1), mNew = ev("mac", "mac.new", real - H, "i-r", 25), iOk = ev("imac", "imac.ok", real - 30 * H, "i-y", 2);
+  const all = [iOk, iStale, mOk, mNew], plan = Y.clampPlan(all, real, { by: "mac" });
+  check(view(Y.applyClamps(all, [plan.clamp])).entries.find(e => e.id === "i-r").minutes === 25, "OV27 (setup) the override lets mac's newer 25 win");
+  const txt = Y.serialize("mac", [mOk, mNew], at(real + 60000), [], [plan.clamp], [{ id: plan.clamp.id, at: at(real + 60000), by: "mac" }]), pm = Y.parseTimeFile(txt, "time-mac.json");
+  check(pm.revokes.length === 1 && pm.revokes[0].by === "mac" && Y.applyClamps(all, pm.clamps, pm.revokes).find(e => e.eid === "imac.st").ts === iStale.ts, "OV28 undo: a revoke in mac's file drops mac's clamp; the stale stamp is back as it was");
+  const pi = Y.parseTimeFile(Y.serialize("imac", [iOk], at(real), [], [], [{ id: plan.clamp.id, at: at(real) }]), "time-imac.json");
+  check(Y.applyClamps(all, [plan.clamp], pi.revokes).find(e => e.eid === "imac.st").ts !== iStale.ts, "OV29 a revoke from another machine's file can't undo mac's clamp");
+  // L1: records count only from their own machine's file (conflict copies of that machine too).
+  const asBeta = Y.parseTimeFile(Y.serialize("beta", [], at(real + 60000), [], [Object.assign({}, plan.clamp, { by: "gamma" })]), "time-beta.json");
+  check(asBeta.clamps.length === 0 && /another machine/.test(asBeta.bad || ""), "OV30 a clamp claiming to be gamma's, found in beta's file, is ignored with a warning");
+  check(Y.parseTimeFile(txt, "time-mac-Laptop2.json").clamps.length === 1 && Y.parseTimeFile(txt, "time-workpc.json").clamps.length === 0, "OV31 a conflict copy of mac's file counts; the same record under another machine's name doesn't");
+  const late = Y.parseTimeFile(Y.serialize("mac", [], at(real - 2 * H), [], [plan.clamp]), "time-mac.json");
+  check(late.clamps.length === 0 && /unreadable/.test(late.bad || ""), "OV32 a clamp whose time is later than its own file's time is refused");
+  // L1: bounds on read (QA P3: a back-dated clamp re-stamped a normal past edit).
+  const p10 = ev("imac", "imac.p10", real - 5 * H, "i-x", 10), p20 = ev("mac", "mac.p20", real - 4 * H, "i-x", 20), pPrev = ev("imac", "imac.prev", real - 6 * H, "i-w", 3);
+  const base = [p10, p20, pPrev], back = { id: "mac.f1", by: "mac", at: "2020-01-01T00:00:00.000Z", files: [] };
+  const tryItem = it => view(Y.applyClamps(base, [Object.assign({}, back, { items: [it] })])).entries.find(e => e.id === "i-x").minutes;
+  check(view(base).entries.find(e => e.id === "i-x").minutes === 20, "OV33 (setup) mac's later 20 wins");
+  check(tryItem({ machine: "mac", eid: "mac.p20", ts: at(real - 5 * H - 1000), c: 0, from: p20.ts }) === 20, "OV34 QA P3: a clamp back-dated to 2020 re-stamps nothing (no record before overrides existed)");
+  const bp = Y.parseTimeFile(Y.serialize("mac", [], at(real), [], [Object.assign({}, back, { items: [{ machine: "mac", eid: "mac.p20", ts: at(real - 5 * H - 1000), c: 0, from: p20.ts }] })]), "time-mac.json");
+  check(bp.clamps.length === 0 && /unreadable/.test(bp.bad || ""), "OV35 and it is dropped with a warning when read");
+  const recent = { id: "mac.f2", by: "mac", at: at(real - 6 * H), files: [] }, tryR = it => view(Y.applyClamps(base, [Object.assign({}, recent, { items: [it] })])).entries.find(e => e.id === "i-x").minutes;
+  check(tryR({ machine: "mac", eid: "mac.p20", ts: "2026-11-29T08:00:00.000Z", c: 0, from: p20.ts }) === 20, "OV35b a clamp can't move a stamp to before the entry's own date");
+  const withFloor = base.concat([ev("mac", "mac.prev", real - 4.5 * H, "i-v", 4)]);
+  check(view(Y.applyClamps(withFloor, [Object.assign({}, back, { items: [{ machine: "mac", eid: "mac.p20", ts: at(real - 5 * H - 1000), c: 0, from: p20.ts }] })])).entries.find(e => e.id === "i-x").minutes === 20,
+    "OV36 a clamp can't move a stamp below that machine's last correct stamp");
+  check(tryItem({ machine: "mac", eid: "mac.p20", ts: at(real - 5 * H - 1000), c: 0 }) === 20 && tryItem({ machine: "mac", eid: "mac.p20", ts: at(real - 5 * H - 1000), c: 0, from: at(real) }) === 20,
+    "OV37 an item without its original stamp (from), or naming a different one, is ignored");
+  // Honest overrides still pass every reader check, including on a reader with another time zone's idea of the date.
+  const h = Y.clampPlan(all.concat([ev("mac", "mac.inf", real + 6 * H, "i-r", 30, { c: 1 })]), real, { by: "mac" });
+  check(h.changed === 2 && Y.applyClamps(all.concat([ev("mac", "mac.inf", real + 6 * H, "i-r", 30, { c: 1 })]), [h.clamp]).every(e => Date.parse(e.ts) <= real + 5 * 60000), "OV38 an honest override passes every reader check");
+}
 console.log(`\n${pass}/${pass + fail} passed`); if (fail) process.exit(1);
