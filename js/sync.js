@@ -204,19 +204,21 @@
     });
   }
   // A file time acknowledged by a clamp (same file, not later than the acknowledged time) no longer trips the guard.
-  function fileTimeAcked(name, t, clamps) {
+  // revokes (QA R2-L1): an undone clamp acknowledges nothing, so after Undo a stale future file time trips the guard again.
+  const unrevoked = (clamps, revokes) => { const gone = new Set((revokes || []).map(r => r.by + "|" + r.id)); return (clamps || []).filter(k => !gone.has(k.by + "|" + k.id)); };
+  function fileTimeAcked(name, t, clamps, revokes) {
     const ms = Date.parse(t || ""); if (isNaN(ms)) return false;
-    return (clamps || []).some(k => (k.files || []).some(f => f.name === name && ms <= Date.parse(f.updated_at)));
+    return unrevoked(clamps, revokes).some(k => (k.files || []).some(f => f.name === name && ms <= Date.parse(f.updated_at)));
   }
   // What is ahead of this clock, per machine: event stamps (count, latest) and file times.  events: effective (clamped) events of
   // the OTHER machines; fileTimes: {fileName: updated_at} of the other machines' files.  Acknowledged file times are left out.
-  function aheadReport(otherEvents, fileTimes, nowMs, clamps) {
+  function aheadReport(otherEvents, fileTimes, nowMs, clamps, revokes) {
     const lim = nowMs + FUTURE_MS, by = new Map(), files = [];
     dedupe(otherEvents || []).forEach(e => { const ms = Date.parse(e.ts); if (!(ms > lim)) return;
       const o = by.get(e.machine) || { machine: e.machine, kind: "stamps", count: 0, latest: e.ts, aheadMs: 0 };
       o.count++; if (ms > Date.parse(o.latest)) o.latest = e.ts; o.aheadMs = Date.parse(o.latest) - nowMs; by.set(e.machine, o); });
     Object.keys(fileTimes || {}).sort().forEach(n => { const t = fileTimes[n], ms = Date.parse(t || "");
-      if (ms > lim && !fileTimeAcked(n, t, clamps)) files.push({ machine: fileMachine(n), kind: "file", file: n, latest: new Date(ms).toISOString(), aheadMs: ms - nowMs }); });
+      if (ms > lim && !fileTimeAcked(n, t, clamps, revokes)) files.push({ machine: fileMachine(n), kind: "file", file: n, latest: new Date(ms).toISOString(), aheadMs: ms - nowMs }); });
     const offenders = [...by.values()].sort((a, b) => a.machine < b.machine ? -1 : 1).concat(files);
     return { offenders, maxAheadMs: offenders.reduce((a, o) => Math.max(a, o.aheadMs), 0) };
   }
@@ -266,17 +268,35 @@
   }
   // QA M1: when may the override run?  Never on this computer's word alone, because a SLOW clock here looks exactly like a fast
   // clock elsewhere.  hubOn: GitHub sync is set up, so a fresh GitHub reading (skew) is required; none = refused (final) or
-  // "pending" (the dialog may offer to read it on Apply).  hubOn false: allowed only if every machine that looks ahead has since
-  // saved its own file (time-<m>.json) with an updated_at that is NOT ahead of this clock: that machine's clock is right now, so
-  // this one isn't slow.  (On a slow clock here, a correct machine's file time is ahead too, so this refuses.)
+  // "pending" (the dialog may offer to read it on Apply).
+  // hubOn false (QA R2-M1, strict): every machine m that looks ahead must be PROVEN by its own content, all of:
+  //   - none of m's files (main file or OneDrive conflict copy) is itself an offender (a file time ahead of this clock);
+  //   - m's main file time-<m>.json exists and its updated_at is not ahead of this clock;
+  //   - that main file holds every one of m's ahead edits (live ones, in any of m's files);
+  //   - it was saved no earlier than m's newest normal (not-ahead) stamp in ANY of m's files, conflict copies included.
+  // Then m's newest save was made by a clock that agrees with this one, after everything m wrote: m was the fast one.  An old
+  // main file next to a newer conflict copy proves nothing, and is refused.  files: {fileName: events} of the other machines.
   function overrideGate(o) {
-    const now = o.nowMs, machines = [...new Set((o.offenders || []).map(x => x.machine))].sort();
+    const now = o.nowMs, lim = now + FUTURE_MS, machines = [...new Set((o.offenders || []).map(x => x.machine))].sort();
     if (o.hubOn) {
       if (!o.skew) return o.final ? { ok: false, mode: "server", why: "GitHub's clock couldn't be read, so this computer's clock can't be confirmed" } : { ok: false, pending: true, mode: "server" };
       return o.skew.ok ? { ok: true, mode: "server" } : { ok: false, mode: "server", skewMs: o.skew.skewMs, why: `this computer's clock is off from GitHub's by more than ${SERVER_TOL_MS / 60000} min` };
     }
-    const ft = o.fileTimes || {}, unproven = machines.filter(m => { const t = Date.parse(ft[fileName(m)] || ""); return isNaN(t) || t > now + FUTURE_MS; });
-    return unproven.length ? { ok: false, mode: "files", unproven, why: `no server check (GitHub sync is off), and ${unproven.join(", ")} hasn't saved its time file with a current clock since` } : { ok: true, mode: "files", machines };
+    const ft = o.fileTimes || {}, files = o.files || {}, reasons = {};
+    machines.forEach(m => {
+      const names = Object.keys(files).concat(Object.keys(ft)).filter((n, i, a) => a.indexOf(n) === i && !n.startsWith("picked:") && fileMachine(n) === m);
+      const main = fileName(m), t = Date.parse(ft[main] || "");
+      if ((o.offenders || []).some(x => x.kind === "file" && x.machine === m)) { reasons[m] = "one of its time files is itself ahead of this clock"; return; }
+      if (!files[main] || isNaN(t)) { reasons[m] = `its main file ${main} hasn't been read`; return; }
+      if (t > lim) { reasons[m] = "its main file was saved with a clock ahead of this one"; return; }
+      const evs = [].concat(...names.map(n => (files[n] || []).filter(e => e.machine === m))), voided = supersededBy(evs);
+      const live = evs.filter(e => !isVoided(voided, e)), inMain = new Set((files[main] || []).map(e => e.eid));
+      if (live.some(e => Date.parse(e.ts) > lim && !inMain.has(e.eid))) { reasons[m] = "some of its future-dated edits are only in a conflict copy, not in its main file"; return; }
+      const newest = live.reduce((a, e) => { const x = Date.parse(e.ts); return x <= lim && x > a ? x : a; }, -Infinity);
+      if (newest > t) { reasons[m] = "it has edits newer than its last save of its main file (in a conflict copy)"; return; }
+    });
+    const unproven = machines.filter(m => reasons[m]);
+    return unproven.length ? { ok: false, mode: "files", unproven, reasons, why: `no server check (GitHub sync is off), and ${unproven.map(m => `${m}: ${reasons[m]}`).join("; ")}` } : { ok: true, mode: "files", machines };
   }
   // Fold all events into state: entries id -> data|null (null = removed/tombstone); maps domain -> audience.
   function fold(events) {

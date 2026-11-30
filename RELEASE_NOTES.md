@@ -2,7 +2,7 @@
 
 ## 00.14.001_261130 (Nov 30 2026)
 - **File → Repair clock stamps…** no longer stays blocked after a computer's clock was fast for a while.  When Repair is refused, a dialog shows which computer is ahead, which stamp or file, and by how much.
-- The override runs only when this computer's clock is shown to be right.  With GitHub sync on, GitHub's clock is checked.  Without it, the computer that looks ahead must have saved its time file since with a correct clock: open the dashboard there and make any change, then try again.
+- The override runs only when this computer's clock is shown to be right.  With GitHub sync on, GitHub's clock is checked.  Without it, the computer that looks ahead must have saved its main time file since with a correct clock, after all its other edits (conflict copies included): open the dashboard there, let OneDrive finish syncing, and make any change, then try again.
 - Click **My clocks are correct, repair anyway** to apply.  Enter and Space don't apply it, and Escape closes the dialog.  Your time file is backed up first.  The stale future-dated changes are re-stamped to now or earlier, in their original order, and the dialog first tells you how many entries will then show a newer edit.
 - **File → Undo last clock override…** takes it back on every computer.
 

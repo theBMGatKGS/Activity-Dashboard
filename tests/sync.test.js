@@ -503,10 +503,10 @@ const st = evs => JSON.stringify(Y.materialize(Y.fold(evs)));
   // The reported case: imac WAS fast, its stale stamps remain, but imac has since saved with a correct clock -> allowed without GitHub.
   const iStale = ev("imac", "imac.st", real + 6 * H, "i-r", 20), iFile = { "time-imac.json": at(real - 60000) };
   const rep2 = Y.aheadReport([iStale], iFile, real, []);
-  const g2 = Y.overrideGate({ hubOn: false, offenders: rep2.offenders, fileTimes: iFile, nowMs: real, final: true });
+  const g2 = Y.overrideGate({ hubOn: false, offenders: rep2.offenders, fileTimes: iFile, files: { "time-imac.json": [iStale] }, nowMs: real, final: true });
   check(g2.ok && g2.mode === "files", "OV25 GitHub sync off, but every machine that looks ahead has since saved with a current file time: allowed");
-  check(!Y.overrideGate({ hubOn: false, offenders: rep2.offenders, fileTimes: { "time-imac.json": at(real + 6 * H) }, nowMs: real, final: true }).ok
-    && !Y.overrideGate({ hubOn: false, offenders: rep2.offenders, fileTimes: { "time-imac-Copy.json": at(real) }, nowMs: real, final: true }).ok, "OV26 a future file time, or only a conflict copy, proves nothing: refused");
+  check(!Y.overrideGate({ hubOn: false, offenders: rep2.offenders, fileTimes: { "time-imac.json": at(real + 6 * H) }, files: { "time-imac.json": [iStale] }, nowMs: real, final: true }).ok
+    && !Y.overrideGate({ hubOn: false, offenders: rep2.offenders, fileTimes: { "time-imac-Copy.json": at(real) }, files: { "time-imac-Copy.json": [iStale] }, nowMs: real, final: true }).ok, "OV26 a future file time, or only a conflict copy, proves nothing: refused");
   // Undo: a revoke from the clamp's own machine drops it everywhere; a revoke from another machine doesn't.
   const mOk = ev("mac", "mac.ok", real - 2 * H, "i-z", 1), mNew = ev("mac", "mac.new", real - H, "i-r", 25), iOk = ev("imac", "imac.ok", real - 30 * H, "i-y", 2);
   const all = [iOk, iStale, mOk, mNew], plan = Y.clampPlan(all, real, { by: "mac" });
@@ -539,5 +539,43 @@ const st = evs => JSON.stringify(Y.materialize(Y.fold(evs)));
   // Honest overrides still pass every reader check, including on a reader with another time zone's idea of the date.
   const h = Y.clampPlan(all.concat([ev("mac", "mac.inf", real + 6 * H, "i-r", 30, { c: 1 })]), real, { by: "mac" });
   check(h.changed === 2 && Y.applyClamps(all.concat([ev("mac", "mac.inf", real + 6 * H, "i-r", 30, { c: 1 })]), [h.clamp]).every(e => Date.parse(e.ts) <= real + 5 * 60000), "OV38 an honest override passes every reader check");
+}
+
+// ---- 00.14.001 round 3: QA R2-M1 (strict no-GitHub proof) and R2-L1 (Undo withdraws the file-time acknowledgement) ----
+{
+  const real = Date.parse("2026-11-30T18:00:00Z"), H = 3.6e6, at = ms => new Date(ms).toISOString();
+  const ev = (machine, eid, ms, id, min) => ({ eid, ts: at(ms), c: 0, machine, op: "upsert", id, data: E(id, min, { date: "2026-11-30" }) });
+  // QA probe P2c: this clock (alpha) 3 h SLOW, GitHub sync off.  beta's main file was saved 6 h ago (real time); beta's newer edit (50,
+  // 1 h ago) sits only in a OneDrive conflict copy.  alpha's own older edit is 40.
+  const alphaNow = real - 3 * H, a40 = ev("alpha", "alpha.40", alphaNow - 2 * H, "i-p", 40), bOld = ev("beta", "beta.old", real - 7 * H, "i-q", 1), b50 = ev("beta", "beta.50", real - H, "i-p", 50);
+  const files = { "time-beta.json": [bOld], "time-beta-MacMini.json": [bOld, b50] };
+  const times = { "time-beta.json": at(real - 6 * H), "time-beta-MacMini.json": at(real - H + 1000) };
+  const rep = Y.aheadReport([bOld, b50], times, alphaNow, []);
+  const g = Y.overrideGate({ hubOn: false, offenders: rep.offenders, fileTimes: times, files, nowMs: alphaNow, final: true });
+  check(rep.offenders.some(o => o.machine === "beta") && !g.ok && g.unproven.includes("beta"), `OV39 QA P2c: an old main file next to a newer conflict copy proves nothing; refused (${g.why})`);
+  check(view(Y.quarantine([a40, bOld, b50], alphaNow, 24).live).entries.find(e => e.id === "i-p").minutes === 50, "OV40 QA P2c: beta's newer 50 still wins");
+  // Each strict condition on its own (no conflict-copy file time ahead, so only that condition can refuse):
+  const t2 = { "time-beta.json": at(real - 6 * H), "time-beta-MacMini.json": at(real - 6 * H) };
+  const gOnly = Y.overrideGate({ hubOn: false, offenders: Y.aheadReport([bOld, b50], t2, alphaNow, []).offenders, fileTimes: t2, files, nowMs: alphaNow, final: true });
+  check(!gOnly.ok && /only in a conflict copy/.test(gOnly.reasons.beta), "OV41 refused when an ahead edit is only in a conflict copy, even with no file time ahead");
+  // The reported case passes: imac's main file holds its stale edit and was saved after its newest normal stamp.
+  const iOk = ev("imac", "imac.ok", real - 2 * H, "i-a", 1), iSt = ev("imac", "imac.st", real + 6 * H, "i-b", 2);
+  const fOk = { "time-imac.json": [iOk, iSt] }, tOk = { "time-imac.json": at(real - 60000) }, rOk = Y.aheadReport([iOk, iSt], tOk, real, []);
+  check(Y.overrideGate({ hubOn: false, offenders: rOk.offenders, fileTimes: tOk, files: fOk, nowMs: real, final: true }).ok, "OV42 the reported case (main file holds the stale edit, saved since with a current clock) is allowed");
+  const iNew = ev("imac", "imac.new", real - 30000, "i-c", 3), fNew = { "time-imac.json": [iOk, iSt], "time-imac-Copy.json": [iOk, iSt, iNew] }, tNew = { "time-imac.json": at(real - 60000), "time-imac-Copy.json": at(real - 20000) };
+  const gNew = Y.overrideGate({ hubOn: false, offenders: Y.aheadReport([iOk, iSt, iNew], tNew, real, []).offenders, fileTimes: tNew, files: fNew, nowMs: real, final: true });
+  check(!gNew.ok && /newer than its last save/.test(gNew.reasons.imac), "OV43 refused when a conflict copy holds a normal edit newer than the main file's save");
+  const tAhead = { "time-imac.json": at(real - 60000), "time-imac-Copy.json": at(real + 2 * H) }, fA = { "time-imac.json": [iOk, iSt], "time-imac-Copy.json": [iOk] };
+  const gA = Y.overrideGate({ hubOn: false, offenders: Y.aheadReport([iOk, iSt], tAhead, real, []).offenders, fileTimes: tAhead, files: fA, nowMs: real, final: true });
+  check(!gA.ok && /itself ahead/.test(gA.reasons.imac), "OV44 refused while any of the machine's files, a conflict copy included, is itself ahead");
+  const gVoid = Y.overrideGate({ hubOn: false, offenders: rOk.offenders, fileTimes: { "time-imac.json": at(real - 60000), "time-imac-Old.json": at(real - 9 * H) },
+    files: { "time-imac.json": [iOk, iSt, Object.assign(ev("imac", "imac.rep", real - 2 * H + 1, "i-d", 4), { sup: "imac.orig" })], "time-imac-Old.json": [ev("imac", "imac.orig", real + 9 * H, "i-d", 9)] }, nowMs: real, final: true });
+  check(gVoid.ok, "OV45 a repaired (superseded) original left in an old conflict copy doesn't block the proof");
+  // R2-L1: after Undo the stale file time trips the guard again.
+  const k = { id: "mac.u1", by: "mac", at: at(real), items: [], files: [{ name: "time-imac.json", updated_at: at(real + 6 * H) }] }, ft = { "time-imac.json": at(real + 6 * H) };
+  check(Y.aheadReport([], ft, real, [k]).offenders.length === 0 && Y.aheadReport([], ft, real, [k], [{ by: "mac", id: "mac.u1" }]).offenders.length === 1
+    && Y.fileTimeAcked("time-imac.json", ft["time-imac.json"], [k]) && !Y.fileTimeAcked("time-imac.json", ft["time-imac.json"], [k], [{ by: "mac", id: "mac.u1" }]),
+    "OV46 an undone override no longer acknowledges the stale file time: the guard trips again");
+  check(Y.aheadReport([], ft, real, [k], [{ by: "imac", id: "mac.u1" }]).offenders.length === 0, "OV47 a revoke from another machine doesn't withdraw it");
 }
 console.log(`\n${pass}/${pass + fail} passed`); if (fail) process.exit(1);

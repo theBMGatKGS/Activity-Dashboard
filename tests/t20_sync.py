@@ -217,6 +217,15 @@ with sync_playwright() as p:
     check("Clock override refused" in pr.inner_text("#banner") and not clamps_in() and shown("i-r0") == 50 and lastlog().get("result", "").startswith("refused"),
           "CO-g GitHub on but unreadable: Apply is refused, nothing is clamped (M1)")
     pr.evaluate("DASH.app.state.hub = null, 1")
+    # QA probe P2c (round 2): this clock 3 h SLOW, GitHub sync off; other's main file saved 6 h ago (real), its newer 50 only in a conflict copy
+    other_file(iso_at(-3 * 3600), [OE("other.old", iso_at(-4 * 3600), "i-r6", 1)])
+    (rd / "time-other-MacMini.json").write_text(json.dumps({"app": "activity-dashboard", "kind": "dash-time-log", "version": 1, "machine": "other", "updated_at": iso_at(2 * 3600),
+        "events": [OE("other.old", iso_at(-4 * 3600), "i-r6", 1), OE("other.c50", iso_at(2 * 3600 - 30), "i-r0", 50)]}))
+    pr.evaluate("DASH.app.syncNow()"); pr.evaluate("DASH.app.flush()")
+    open_dlg(); co = pr.inner_text("#co-server")
+    check("Refused" in co and not pr.is_enabled("#co-ok") and shown("i-r0") == 50, f"CO-g2 QA P2c: an old main file next to a newer conflict copy proves nothing; refused, 50 still wins: {co[:200]!r}")
+    pr.keyboard.press("Escape"); (rd / "time-other-MacMini.json").unlink()
+    pr.evaluate("DASH.app.syncNow()"); pr.evaluate("DASH.app.flush()")
     # The reported case: other WAS fast; its stale stamp remains, but it has since saved with a current clock -> allowed (no GitHub)
     other_file(iso_at(0), [OE("other.st", iso_at(3600), "i-r5", 7)]); pr.evaluate("DASH.app.syncNow()"); pr.evaluate("DASH.app.flush()")
     own_before = sorted(e["eid"] for e in json.loads((rd / "time-fast.json").read_text())["events"])
@@ -247,6 +256,23 @@ with sync_playwright() as p:
     check(rv and rv[0]["id"] == cl[0]["id"] and set(own_before) <= own_after and lastlog().get("result") == "undone", f"CO-o undo writes a revoke for that override and keeps this computer's own changes from the backup: {rv}")
     pr.evaluate("document.querySelector('[data-act=repairClock]').click()"); pr.wait_for_timeout(400)
     check("Repair refused" in pr.inner_text("#banner"), "CO-p after the undo every machine drops the clamp, so the stale stamp trips the guard again")
+    # R2-L1: an override that acknowledged a stale FILE time (GitHub's clock confirmed this one), then Undo: the file time trips the guard again
+    if pr.query_selector("#clockoverride"): pr.keyboard.press("Escape"); pr.wait_for_timeout(150)
+    other_file(iso_at(3600), []); pr.evaluate("DASH.app.syncNow()"); pr.evaluate("DASH.app.flush()")
+    pr.evaluate("DASH.app.state.hub = { serverTime: () => ({ serverMs: Date.now(), perf: performance.now(), source: 'GitHub commit time' }) }")
+    open_dlg(); co = pr.inner_text("#co-server")
+    check("matches GitHub" in co and pr.is_enabled("#co-ok"), f"CO-q GitHub's clock agrees: the override is allowed: {co!r}")
+    with pr.expect_navigation(): pr.click("#co-ok")
+    pr.wait_for_selector(".tile"); pr.evaluate("DASH.app.syncNow()"); pr.evaluate("DASH.app.flush()")
+    acked = [f["name"] for k in clamps_in() for f in k["files"]]
+    pr.evaluate("document.querySelector('[data-act=repairClock]').click()"); pr.wait_for_timeout(400)
+    check(pr.query_selector("#clockoverride") is None, "CO-r2 after the override no dialog opens: nothing is ahead")
+    check("time-other.json" in acked and "Repair refused" not in pr.inner_text("#banner"), f"CO-r the stale file time is acknowledged, Repair runs: {acked}")
+    open_dlg("#clockundo", "undoClockOverride")
+    with pr.expect_navigation(): pr.click("#cu-ok")
+    pr.wait_for_selector(".tile"); pr.evaluate("DASH.app.syncNow()"); pr.evaluate("DASH.app.flush()")
+    pr.evaluate("document.querySelector('[data-act=repairClock]').click()"); pr.wait_for_timeout(400)
+    check("Repair refused" in pr.inner_text("#banner") and "file time" in pr.inner_text("#banner"), f"CO-s after Undo the stale file time trips the guard again (R2-L1): {pr.inner_text('#banner')[:160]!r}")
     cr.close()
     # DH5: corrupt 00.01 IndexedDB (entries not a list) -> migration skips it, warns, no page error
     cd_ = tmp / "corrupt"; cd_.mkdir(); (cd_ / "inbox-snapshot.json").write_text(json.dumps(snap))

@@ -354,9 +354,12 @@
   const allEvents = () => S.own.filter(e => e.machine === S.machine).concat(...Object.values(S.fileEvents));
   const effEvents = () => R2.applyClamps(allEvents(), allClamps(), allRevokes());
   function aheadNow(now) {
-    const cl = allClamps(), others = effEvents().filter(e => e.machine !== S.machine);
+    const cl = allClamps(), rv = allRevokes(), others = effEvents().filter(e => e.machine !== S.machine);
     const times = {}; Object.entries(S.fileUpdated || {}).forEach(([n, t]) => { if (!n.startsWith("picked:") && R2.fileMachine(n) !== S.machine && t) times[n] = t; });
-    return Object.assign(R2.aheadReport(others, times, now, cl), { fileTimes: times });
+    // QA R2-M1: the other machines' events per file (effective stamps), so the no-GitHub proof can tell a main file from a conflict copy
+    const eff = new Map(effEvents().map(e => [e.machine + "|" + e.eid, e])), files = {};
+    Object.entries(S.fileEvents).forEach(([n, evs]) => { if (!n.startsWith("picked:") && R2.fileMachine(n) !== S.machine) files[n] = (evs || []).map(e => eff.get(e.machine + "|" + e.eid) || e); });
+    return Object.assign(R2.aheadReport(others, times, now, cl, rv), { fileTimes: times, files });
   }
   // Clamps and undos found in this machine's own file (e.g. after a browser cache clear) are adopted, so they are written again.
   function adoptOwnClamps(list, revs) {
@@ -409,7 +412,7 @@
   async function clockOverride(ah) {
     const blocked = locked() ? "Unlock the Data folder first (the override is saved in your encrypted time file)." : isExample() ? "Example data is showing; there is nothing to repair." : !S.dir ? "Connect the Data folder first." : null;
     const now = Date.now(), hubOn = !!S.hub, sk = hubOn ? readServer() : null;
-    const gate = R2.overrideGate({ hubOn, skew: sk, offenders: ah.offenders, fileTimes: ah.fileTimes, nowMs: now });
+    const gate = R2.overrideGate({ hubOn, skew: sk, offenders: ah.offenders, fileTimes: ah.fileTimes, files: ah.files, nowMs: now });
     const planFor = t => R2.clampPlan(effEvents(), t, { by: S.machine, startOf: startOfCal(), fileTimes: aheadNow(t).fileTimes });
     const plan = planFor(now), prev = R2.clampPreview(allEvents(), allClamps(), plan.clamp, now, CFG.holdHours || 24, allRevokes());
     const refused = !gate.ok && !gate.pending, why = blocked || (plan.tooMany ? `Too many future stamps (${plan.changed}) for one override; ask for help.` : null);
@@ -418,7 +421,7 @@
       ? (sk ? (sk.ok ? `✓ This clock matches GitHub's clock (${esc(sk.source)}) within ${Math.max(1, Math.round(Math.abs(sk.skewMs) / 1000))} s.` : `✕ ${esc(skewText(sk))}.  Set the date and time to automatic here, then try again.  The override is refused.`)
         : "GitHub's clock is read when you apply (one normal sync of this computer's time file).  If it can't be read, or this clock is more than 2 minutes off, the override is refused.")
       : gate.ok ? `No server check (GitHub sync is off).  Allowed because ${esc(gate.machines.join(", "))} has since saved its time file with a clock that agrees with this one, so this computer's clock isn't slow.`
-        : `✕ Refused.  GitHub sync is off, so this clock can't be checked against a server, and ${esc(gate.unproven.join(", "))} hasn't saved its time file with a current clock since.  A slow clock here looks exactly like a fast clock there.  If ${esc(gate.unproven.join(", "))}'s clock is right now, open the dashboard there and make any change (or choose File → Repair clock stamps) so it saves, then try again here.  If this computer's clock is slow, set it to automatic.`;
+        : `✕ Refused.  GitHub sync is off, so this clock can't be checked against a server, and nothing proves ${esc(gate.unproven.join(", "))}'s clock right: ${esc(gate.unproven.map(m => `${m}: ${gate.reasons[m]}`).join("; "))}.  A slow clock here looks exactly like a fast clock there.  If ${esc(gate.unproven.join(", "))}'s clock is right now, open the dashboard there, let OneDrive finish syncing, and make any change (or choose File → Repair clock stamps) so it saves its main time file, then try again here.  If this computer's clock is slow, set it to automatic.`;
     const mine = Object.entries(plan.byMachine).map(([m, n]) => `${esc(m)} ${n}`).join(", ") || "none";
     const nChg = prev.changedIds.length;
     const ok = await guardedDialog("clockoverride", `<b class="vt">⚠ Repair refused: another computer's clock looks ahead</b>
@@ -432,7 +435,7 @@
     // Apply: the check again, final this time (GitHub on and still no reading: one normal sync write, then refuse if still none).
     let sk2 = hubOn ? readServer() : null;
     if (hubOn && !sk2) { try { await writeOwn(); } catch (e) { /* reported by writeOwn */ } sk2 = readServer(); }
-    const t = Date.now(), g2 = R2.overrideGate({ hubOn, skew: sk2, offenders: aheadNow(t).offenders, fileTimes: aheadNow(t).fileTimes, nowMs: t, final: true });
+    const t = Date.now(), ah2 = aheadNow(t), g2 = R2.overrideGate({ hubOn, skew: sk2, offenders: ah2.offenders, fileTimes: ah2.fileTimes, files: ah2.files, nowMs: t, final: true });
     if (sk2) base.server = { source: sk2.source, skew_s: Math.round(sk2.skewMs / 1000) };
     if (!g2.ok) { banner(`⚠ Clock override refused: ${sk2 && !sk2.ok ? skewText(sk2) : g2.why}.  Nothing was changed.`, true); await logOverride(Object.assign(base, { result: `refused: ${g2.why}` })); return; }
     const p2 = planFor(t);
@@ -1078,6 +1081,7 @@
     }
     if (S.vault.plainLeft.length) S.problems.push(`${S.vault.plainLeft.length} plaintext file(s) still in the Data folder (File → Encryption… → Delete plaintext originals)`);
     Object.keys(S.fileEvents).forEach(n => { if (!n.startsWith("picked:") && !names.has(n)) { delete S.fileEvents[n]; changed = true; } });
+    Object.keys(S.fileUpdated || {}).forEach(n => { if (!n.startsWith("picked:") && !names.has(n)) { delete S.fileUpdated[n]; changed = true; } });   // a removed file's time no longer counts (R2-M1)
     Object.keys(S.fileProblems).forEach(n => { if (!names.has(n)) delete S.fileProblems[n]; });
     S.problems.push(...Object.values(S.fileProblems));
     S.problems.push(...Object.values(S.saveProblems));   // D1
