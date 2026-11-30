@@ -14,6 +14,7 @@
   - Names and labels (sphere tooltip, Travel card, log note) are escaped through one shared helper, `js/insights-util.js`.
   - Lock now reaches other open tabs and wall pages (BroadcastChannel, with a `storage` event fallback), and the locked sync path clears the health store.
   - Release checks: T15 uses a normalising matcher for the private denylist (look-alike letters, zero-width characters, entities, run-together and multi-word names), scans `.svg` and `.webmanifest`, and `DASH_RELEASE=1` fails when the list is missing.  See `docs/release-checks.md`.
+  - Round 2: the matcher also reads leetspeak, JavaScript escapes and URL percent-encoding; T15 scans every text-like file type; a release run fails when the private list is too small, too old or older than its sources.  The list generator takes its ordinary-word set and prune set from the last published tree and refuses to accept new-content matches without review; the revenue feed's account, project and location names are now covered.  Release docs say what the denylist does not scrub.
 - Docs: `docs/INSIGHTS.md`, in-app Help and revision log.  Tests: `insights.test.js`, T46 (tab, wall page, layout, Calm, reduced motion), T47 (encrypted health import), `insights_colorcheck.py`.
 
 ## 00.13.004_261127 (Nov 27 2026)

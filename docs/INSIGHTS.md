@@ -79,3 +79,7 @@ Account, contact, project and trip names come from feeds that outside senders ca
 - Recalibrate the thresholds after a week of real data.
 - Travel always sends `segments[].tz`.
 - Focus minutes from time-log work entries.
+
+## What the name denylist does and does not cover
+The private denylist (see `docs/release-checks.md`) guards what is committed and published.  It does not scrub anything at run time: after you unlock, the wall and the dashboard's own exports and print sheets show your real data, by design.  Insights itself has no export, print or network path; a cold load of the wall shows only the unlock dialog.
+
