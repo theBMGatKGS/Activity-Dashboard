@@ -3,7 +3,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"; ROOT="$(dirname "$HERE")"
 cd "$ROOT"
-node --check js/frame.js && node --check js/hub.js && node --check js/vault.js && node --check sw.js && node --check js/rules.js && node --check js/accounts.js && node --check js/events.js && node --check js/usage.js && node --check js/timelog.js && node --check js/agenda.js && node --check js/mreport.js && node --check js/notebook.js && node --check js/samdrawer.js && node --check js/nbinbox.js && node --check examples/example-sam-accounts.js && node --check examples/example-events.js && node --check js/sync.js && node --check js/db.js && node --check js/app.js && node --check js/kanban.js && node --check js/kanban-app.js && node --check js/kanban-boot.js && node --check js/revenue.js && node --check tools/has_money.js
+node --check js/frame.js && node --check js/hub.js && node --check js/vault.js && node --check sw.js && node --check js/rules.js && node --check js/accounts.js && node --check js/events.js && node --check js/usage.js && node --check js/timelog.js && node --check js/agenda.js && node --check js/mreport.js && node --check js/notebook.js && node --check js/samdrawer.js && node --check js/nbinbox.js && node --check examples/example-sam-accounts.js && node --check examples/example-events.js && node --check js/sync.js && node --check js/db.js && node --check js/app.js && node --check js/kanban.js && node --check js/kanban-app.js && node --check js/kanban-boot.js && node --check js/revenue.js && node --check tools/has_money.js && node --check js/insights-palette.js && node --check js/insights-health.js && node --check js/insights-data.js && node --check js/insights-sphere.js && node --check js/insights.js && node --check js/insights-boot.js && node --check examples/example-insights.js
 node "$HERE/rules.test.js"
 node "$HERE/accounts.test.js"
 node "$HERE/events.test.js"
@@ -19,6 +19,7 @@ node "$HERE/samdrawer.test.js"
 node "$HERE/nbinbox.test.js"
 node "$HERE/kanban.test.js"
 node "$HERE/revenue.test.js"
+node "$HERE/insights.test.js"
 node --check tools/encrypt_file.js
 python3 "$HERE/check_no_real_data.py" "$ROOT"
 python3 "$HERE/t15_image_exempt.py"
@@ -52,5 +53,8 @@ python3 "$HERE/t42_revenue.py" "${SHOTS_DIR:-$(mktemp -d -t dash-t42-XXXX)}"
 python3 "$HERE/t43_revenue_enc.py"
 python3 "$HERE/t44_revenue_no_plaintext.py"
 python3 "$HERE/t45_reconnect_stall.py"
+python3 "$HERE/t46_insights.py" "${SHOTS_DIR:-$(mktemp -d -t dash-t46-XXXX)}"
+python3 "$HERE/t47_health_enc.py" "${SHOTS_DIR:-$(mktemp -d -t dash-t47-XXXX)}"
+python3 "$HERE/insights_colorcheck.py" "${SHOTS_DIR:-$(mktemp -d -t dash-cc-XXXX)}"
 python3 "$HERE/shots.py" "${SHOTS_DIR:-$(mktemp -d -t dash-shots-XXXX)}"
 echo "ALL TESTS PASSED"

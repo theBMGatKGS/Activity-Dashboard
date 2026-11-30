@@ -1,5 +1,11 @@
 # Release notes — Activity Dashboard
 
+## 00.14.000_261129 (Nov 29 2026)
+- New **Insights** tab (after Kanban) and a standalone `insights.html` wall: a sphere of your accounts, contacts, projects, trips and health, with Day, Week, Month and Year windows and Dynamic or Calm motion.
+- **File → Import health export…** reads a Health Auto Export JSON file (steps, resting heart rate, HRV, sleep).  It is saved encrypted only, and the import is refused while the folder is locked or unencrypted.  Until you import, the health cards are muted.
+- Time zones show "no tz data" until trips include them.  Energy and focus cards stay muted until they have a source.
+- Colors are a first set of defaults; they'll be tuned after about a week of real data.
+
 ## 00.13.004_261127 (Nov 27 2026)
 - If the browser never answers its folder permission check, the dashboard still finishes loading, and ⚠ Reconnect Data folder opens the folder picker instead of doing nothing.  Pick `Dashboard/Data` and allow edit access.
 

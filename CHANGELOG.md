@@ -1,5 +1,16 @@
 # Changelog — Activity Dashboard
 
+## 00.14.000_261129 (Nov 29 2026)
+- New **Insights** tab after Kanban and a standalone `insights.html` wall.  The page redirects to `index.html?view=insights&standalone=1`, so the Data folder, IndexedDB cache, BroadcastChannel and unlock are shared.  Kanban's standalone flag is unchanged.
+- The wall: a 3D second-brain sphere (accounts, contacts, projects, trips, health), Day / Week / Month / Year windows, Dynamic and Calm modes (Calm stored in localStorage, forced by `prefers-reduced-motion`), and cards for Travel, Comms (with meetings), Top insights, Sleep, HRV + resting HR, Meetings x Sleep, Energy + Focus, Sleep -> Focus, Travel -> Energy, Post-trip recovery and Best focus days.  EXAMPLE DATA shows a fictional, fully populated wall.
+- New modules: `js/insights-palette.js`, `-health.js`, `-data.js`, `-sphere.js`, `insights.js`, `-boot.js`; `insights.css` is scoped under `#view-insights` and renames colliding classes with an `iw-` prefix instead of editing `app.css`.
+- **Health Auto Export import** (File menu and wall button): JSON v2, keeping steps, resting heart rate, HRV and sleep only.  Stored as `health-store.json.enc` (purpose `health`) and the encrypted `healthStore` IndexedDB cache; never exported, never in git, cleared on lock; `hub.js` DATA_RE and `db.js` SECRET / CACHE_ONLY know the new names.  Import is refused while locked, unencrypted or on EXAMPLE DATA, and notices show counts only.
+- Cards without data are muted (health before an import: "Import a Health Auto Export file"; energy and focus: no source).  Time zones show "no tz data" until trip `segments[].tz` is present.  Trip distances are not in the feed, so Travel shows transit hours and flights.
+- Lockup (portrait circle and THE BMG wordmark, WWBD navy colorway) appears only in the Insights band; the header badge stays.  The portrait SVG is titled "Illustrated portrait".
+- Status palette is Insights-only (bright green, green, yellow, orange, red with ★ ● ■ ▲ ◆).  Defaults ship as is; recalibrate after about a week of real data.  Restyling Kanban and Daily Focus to match is queued.
+- Demo-only controls from the sandbox (Simulate, Auto-updates) were removed; the wall refreshes from real data.
+- Docs: `docs/INSIGHTS.md`, in-app Help and revision log.  Tests: `insights.test.js`, T46 (tab, wall page, layout, Calm, reduced motion), T47 (encrypted health import), `insights_colorcheck.py`.
+
 ## 00.13.004_261127 (Nov 27 2026)
 - Boot no longer waits forever on the browser's folder permission check.  When `queryPermission` on the stored Data folder never settles, boot treats the folder as not granted after 3 s and finishes loading, so the as-of chip no longer stays on "Loading…".  The stall has been possible since 00.02.000; it is not a 00.13 regression.
 - ⚠ Reconnect Data folder (and File → Connect Data folder…) no longer waits forever on `requestPermission`.  After a stalled check, the click opens the folder picker at once, while it still counts as a user action.  A reconnect request with no answer in 8 s shows a banner, and the next click opens the picker.  If the browser answers later with Allow, the folder connects then.

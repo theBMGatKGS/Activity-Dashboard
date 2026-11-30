@@ -805,3 +805,5 @@ html.kb-standalone #help-overlay,
 html.kb-standalone .ql { display:none !important; }
 html.kb-standalone main { padding:0; max-width:none; }
 html.kb-standalone #view-kanban { display:block !important; min-height:100vh; max-width:none; width:100%; }
+/* 00.14.000: the extra Insights tab must not push the header past an iPad-width window */
+@media (max-width:900px){.tabs{gap:2px}.tab{padding:3px 6px}}
