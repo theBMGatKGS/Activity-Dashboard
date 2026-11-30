@@ -122,7 +122,10 @@ with sync_playwright() as p:
     # ---------------- Part B ----------------
     tmp = pathlib.Path(tempfile.mkdtemp()); app = tmp / "Dashboard"; shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", ".git"))
     FS_JS = (SRC / "tests/t21_vault.py").read_text().split('FS_JS = """', 1)[1].split('"""', 1)[0]
+    # M2 (QA 00.14.000): fictional HTML-bearing names must be shown as text, never as markup
+    INJ_ACC = '<b style="position:fixed;inset:0;background:#f0f">QAINJ'; INJ_TRIP = '<i style="position:fixed;inset:0;background:#0ff">QATRIP'
     snap = json.loads((app / "examples/example-snapshot.json").read_text()); snap.pop("example", None)
+    snap = json.loads(json.dumps(snap).replace("Account B", json.dumps(INJ_ACC)[1:-1]))
     today = datetime.date(2026, 11, 29); events = []; n = 0
     for i in range(60):
         d = today - datetime.timedelta(days=i)
@@ -130,7 +133,7 @@ with sync_playwright() as p:
         for (a, z) in [("09:00", "10:00"), ("13:00", "14:30")]:
             n += 1; events.append({"id": f"E{n}", "title": "Sync", "start": f"{d}T{a}:00-06:00", "end": f"{d}T{z}:00-06:00", "allDay": False, "location": None, "organizerDomain": "example.com", "attendeeDomains": ["example.com", "example.net"], "attendeeCount": 3, "teamsUrl": None, "bodyExcerpt": None, "isPrivateHold": False, "accountLabel": None, "linkedTodoIds": [], "calendar": "main"})
     cal = {"schema_version": 1, "generated_at": NOW, "source": "outlook-web", "range": {"from": str(today - datetime.timedelta(days=60)), "to": str(today)}, "events": events}
-    trips = {"schema_version": 1, "generated_at": NOW, "trips": [{"id": "T1", "name": "Example site visit", "homeTz": "America/Chicago", "openLoops": [], "segments": [
+    trips = {"schema_version": 1, "generated_at": NOW, "trips": [{"id": "T1", "name": INJ_TRIP, "homeTz": "America/Chicago", "openLoops": [], "segments": [
         {"kind": "flight", "start": f"{today - datetime.timedelta(days=9)}T07:00:00-06:00", "end": f"{today - datetime.timedelta(days=9)}T09:30:00-06:00", "from": "XYZ", "to": "ABC", "airline": "EX", "number": "1"},
         {"kind": "hotel", "start": f"{today - datetime.timedelta(days=9)}T11:00:00-06:00", "end": f"{today - datetime.timedelta(days=6)}T08:00:00-06:00", "place": "Example Hotel"},
         {"kind": "flight", "start": f"{today - datetime.timedelta(days=6)}T12:00:00-06:00", "end": f"{today - datetime.timedelta(days=6)}T14:30:00-06:00", "from": "ABC", "to": "XYZ", "airline": "EX", "number": "2"}]}]}
@@ -168,6 +171,20 @@ with sync_playwright() as p:
     check("Insights" in mac.inner_text('.tab[data-view="insights"]'), "Part B: tab label")
     if SHOTS: mac.screenshot(path=str(SHOTS / "insights-tab-real-no-health-1600x1000.png"))
     L = layout(mac); check(not L["overlaps"] and not L["over"], f"Part B: no overlap at 1600x1000 ({L['overlaps'][:2]} {L['over'][:3]})")
+    # M2: injection
+    inj = mac.evaluate("""() => ({ fixedB: document.querySelectorAll('#view-insights b[style*="inset"], #view-insights i[style*="inset"]').length, anyInj: document.querySelectorAll('#view-insights [style*="#f0f"], #view-insights [style*="#0ff"]').length })""")
+    check(inj["fixedB"] == 0 and inj["anyInj"] == 0, f"M2: no injected element exists in the wall ({inj})")
+    ttxt = mac.inner_text("#c-travel")
+    check("QATRIP" in ttxt and "<i style" in ttxt, f"M2: the Travel card shows the trip name as literal text ({ttxt[-120:]!r})")
+    for lab in (INJ_ACC, INJ_TRIP):
+        node = mac.evaluate("(l) => { DASH.isphere.faceNode(l, {}); return DASH.isphere.posOf(l); }", lab)
+        check(node is not None, f"M2: the sphere has a node labelled with the markup text ({lab[:12]}...)")
+        if not node: continue
+        mac.mouse.move(node["x"] + 400, node["y"]); mac.mouse.move(node["x"], node["y"], steps=4); mac.wait_for_timeout(250)
+        tp = mac.evaluate("""() => { const t = document.querySelector('#view-insights .s3tip'); return t ? { shown: getComputedStyle(t).display !== 'none', text: t.innerText, kids: [...t.querySelectorAll('*')].map(e => e.tagName + ':' + (e.getAttribute('style') || '')).filter(s => /inset|#f0f|#0ff/.test(s)) } : null; }""")
+        check(tp and tp["shown"] and "QA" in tp["text"] and "<" in tp["text"] and not tp["kids"], f"M2: the tooltip shows the label as text, with no injected element ({(tp or {}).get('kids')})")
+    check(mac.evaluate("(() => { const e = document.elementFromPoint(800, 500); return !e || !/inset/.test(e.getAttribute('style') || ''); })()"), "M2: nothing covers the wall")
+    if SHOTS: mac.screenshot(path=str(SHOTS / "insights-tab-injection-names-1600x1000.png"))
     # standalone page
     wp = c.new_page(); hook(wp, "SA"); wp.goto((app / "insights.html").as_uri() + f"?now={NOW}&machine=mac&cycle=0&calm=1&range=month")
     wp.wait_for_selector("#view-insights .iw-card .cbody svg", timeout=15000); wp.wait_for_timeout(800)

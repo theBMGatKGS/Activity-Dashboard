@@ -203,5 +203,22 @@ t("L1: malformed exports return warnings or skip rows and never throw", () => {
   bad.forEach(b => { assert.doesNotThrow(() => H.fromHealthAutoExport(b)); const r = H.fromHealthAutoExport(b); assert.ok(Object.keys(r.byDate).every(H.realDay)); });
 });
 
+/* ---- M2 (QA 00.14.000): one shared escape helper ---- */
+const U = require(path.join(__dirname, "../js/insights-util.js"));
+t("M2: escapeHtml escapes markup, quotes and backticks, and tolerates null and numbers", () => {
+  assert.strictEqual(U.escapeHtml('<b style="x">&\'`'), "&lt;b style=&quot;x&quot;&gt;&amp;&#39;&#96;");
+  assert.strictEqual(U.escapeHtml(null), ""); assert.strictEqual(U.escapeHtml(undefined), ""); assert.strictEqual(U.escapeHtml(7), "7");
+  assert.ok(!/[<>"']/.test(U.escapeHtml("<img src=x onerror=1>\"'")));
+});
+t("M2: every line that builds HTML from a feed name or label calls esc()", () => {
+  ["insights.js", "insights-sphere.js"].forEach(f => {
+    require("fs").readFileSync(path.join(__dirname, "../js", f), "utf8").split("\n").forEach((line, i) => {
+      if (!/'<|"</.test(line)) return;
+      const hits = line.match(/(\.t\.name|\bn\.label|\bbyId\[[^\]]*\]\.label|\.src\.note|\bm\.text|\bm\.acc|\bn\.tip\b)/g) || [];
+      hits.forEach(h => { if (h === "m.text" || h === "m.acc") return; assert.ok(line.includes("esc("), `${f}:${i + 1} puts ${h} into HTML without esc()`); });
+    });
+  });
+});
+
 console.log(`${n - fail}/${n} insights tests passed`);
 if (fail) process.exit(1);

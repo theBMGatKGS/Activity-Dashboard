@@ -3,6 +3,7 @@
    state the dashboard already holds after unlock) and keeps one non-sensitive flag in localStorage (Calm).  No network, no other storage. */
 (function () {
   'use strict';
+  var esc = window.DASH.iutil.escapeHtml;   // every name, label or feed-derived string put into HTML goes through esc()
   function mount(host, opts) {
   opts = opts || {};
   var KEY = 'dash-insights-calm-v1';
@@ -124,7 +125,7 @@
       var d0 = wd[0], pips = '', lb = lastTripBack();
       if (tn) for (var k = 1; k <= tn.m; k++) pips += '<i class="' + (k < tn.k ? 'on' : k === tn.k ? 'cur' : '') + '"></i>';
       tiles = '<div class="iw-tiles"><div class="iw-tile"><small>Zones today</small>' + (d0.tzx == null ? '<b>–</b><span class="nodata">no tz data</span>' : num('tr-zx', d0.tzx, 'int', '', PAL.of('zones', d0.tzx))) + '</div>' + (flags.km ? '<div class="iw-tile"><small>Km today</small>' + num('tr-km', d0.km, 'int', '', PC.base) + '</div>' : '<div class="iw-tile"><small>Flights today</small>' + num('tr-seg', d0.seg, 'int', '', PC.base) + '</div>') + '<div class="iw-tile"><small>Transit h</small>' + num('tr-hr', d0.transitH, 'd1', '', PAL.of('transit', d0.transitH)) + '</div></div>' +
-        '<div class="tprog">' + (tn ? '<span>Day <b>' + tn.k + '</b> of <b>' + tn.m + '</b> away  ·  ' + tn.t.name + '</span><div class="pips2">' + pips + '</div>' : '<span>At home' + (lb ? '  ·  last trip <b>' + lb.t.name + '</b> ended ' + lb.ago + ' d ago' : '') + '</span>') + '</div>';
+        '<div class="tprog">' + (tn ? '<span>Day <b>' + tn.k + '</b> of <b>' + tn.m + '</b> away  ·  ' + esc(tn.t.name) + '</span><div class="pips2">' + pips + '</div>' : '<span>At home' + (lb ? '  ·  last trip <b>' + esc(lb.t.name) + '</b> ended ' + lb.ago + ' d ago' : '') + '</span>') + '</div>';
       var py = days.length > 1 ? days[days.length - 2] : null;
       foot = d0.seg + ' flight segment' + (d0.seg === 1 ? '' : 's') + ' today' + (flags.km ? '  ·  <i>km ' + sgn(py ? d0.km - py.km : null, 0) + ' vs yesterday</i>' : '  ·  <i>' + (flags.tz ? 'zones from segment tz' : 'no tz data') + '</i>');
     } else {
@@ -454,7 +455,7 @@
     if (sphereOn) Sphere.setGraph(m.graph, gsig(m.graph));
     heroBadge.textContent = R().name; applyMode();
     renderAll(first ? 'quiet' : changed ? 'upd' : 'quiet');
-    if (first) say({ text: 'ready', acc: days.length + ' days' + (src.note ? '  ·  ' + src.note : '') });
+    if (first) say({ text: 'ready', acc: days.length + ' days' + (src.note ? '  ·  ' + esc(src.note) : '') });
   }
   function onShow() { if (!model) return; if (Sphere && sphereOn) { Sphere.resize(); Sphere.redraw(); } renderAll('quiet'); }
   function destroy() {

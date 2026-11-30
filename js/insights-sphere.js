@@ -4,7 +4,7 @@
 (function (g) {
   'use strict';
   var G = { accounts: [], contacts: [], projects: [], tripVisits: {} };
-  var PAL = g.DASH.ipal, SPEC = PAL.SPEC;
+  var PAL = g.DASH.ipal, SPEC = PAL.SPEC, esc = g.DASH.iutil.escapeHtml;   // every label that reaches innerHTML goes through esc()
   /* node color = status color from the five-step palette (palette.js).  Nodes with nothing to grade (contacts with no open ask) are NEUTRAL and keep their type tint (cyan, ice, or blue). */
   var TBASE = { account: '#4de8ff', contact: '#cfeaff', project: '#4b8cff', trip: '#6fb4ff', health: '#8fd0ff' };
   var ECOL = { visit: '#6fb4ff', contact: '#cfeaff', project: '#4b8cff', dip: PAL.C.warn, link: '#8fd0ff' };
@@ -236,7 +236,7 @@
   function showTip(n, x, y) {
     if (!n) { tip.style.display = 'none'; return; }
     var vis = n.links.filter(function (id) { return byId[id].tvis; }), st = n.st, last = n.tip.length - 1;
-    tip.innerHTML = '<b style="color:' + ncol(n) + '">' + n.label + '</b><small>' + TNAME[n.type] + '</small>' + n.tip.map(function (l, i) { return '<div' + (i === last ? ' class="s-' + st + '"' : '') + '>' + l + '</div>'; }).join('') + '<div class="nb">' + vis.length + ' links: ' + vis.slice(0, 4).map(function (id) { return byId[id].label; }).join(', ') + (vis.length > 4 ? '…' : '') + '</div>';
+    tip.innerHTML = '<b style="color:' + ncol(n) + '">' + esc(n.label) + '</b><small>' + TNAME[n.type] + '</small>' + n.tip.map(function (l, i) { return '<div' + (i === last ? ' class="s-' + st + '"' : '') + '>' + esc(l) + '</div>'; }).join('') + '<div class="nb">' + vis.length + ' links: ' + vis.slice(0, 4).map(function (id) { return esc(byId[id].label); }).join(', ') + (vis.length > 4 ? '…' : '') + '</div>';
     tip.style.display = 'block'; var tw = tip.offsetWidth, th = tip.offsetHeight, rects = prects(), pos = null;
     /* try right/below, left/below, right/above, left/above of the pointer, then clamp into the free middle; never cover the filter panels */
     var cands = [[x + 16, y + 12], [x - tw - 16, y + 12], [x + 16, y - th - 12], [x - tw - 16, y - th - 12]];

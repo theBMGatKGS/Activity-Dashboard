@@ -68,8 +68,11 @@ The scale starts from these **default thresholds** (the sandbox defaults, shippe
 | Contact waiting (days) | waiting <= 14 d on track; 17 to 21 d slipping; 24 to 38 d less than favorable; >= 45 d serious jeopardy |
 | Project due date | due > 40 d ideal; due in 8 to 28 d on track; due within 6 d slipping; overdue 1 to 5 d less than favorable; overdue > 6 d serious jeopardy |
 
+## Names are text, never markup
+Account, contact, project and trip names come from feeds that outside senders can shape.  Every such string is passed through `DASH.iutil.escapeHtml` (`js/insights-util.js`) before it is put into the sphere tooltip or a card.  `tests/insights.test.js` checks the helper and that each HTML-building line calls it; T46 injects HTML-bearing fictional names and checks nothing is injected.
+
 ## Files
-`insights.html` and `js/insights-boot.js` (redirect), `insights.css` (all rules scoped under `#view-insights`; classes that would collide with `app.css` carry an `iw-` prefix), `js/insights-palette.js` (status scale), `js/insights-health.js` (import adapter and store), `js/insights-data.js` (feeds -> model), `js/insights-sphere.js` (canvas sphere), `js/insights.js` (cards and controls), `examples/example-insights.js` (fictional wall for EXAMPLE DATA), `assets/the-bmg-wordmark-blocks-wwbd.svg` and `assets/portrait-circle-navyteal-dark.svg` (lockup; both pure vector, no raster, no links; the portrait is titled "Illustrated portrait").  Fonts are the existing Space Grotesk and IBM Plex Mono.
+`insights.html` and `js/insights-boot.js` (redirect), `js/insights-util.js` (shared escape helper), `insights.css` (all rules scoped under `#view-insights`; classes that would collide with `app.css` carry an `iw-` prefix), `js/insights-palette.js` (status scale), `js/insights-health.js` (import adapter and store), `js/insights-data.js` (feeds -> model), `js/insights-sphere.js` (canvas sphere), `js/insights.js` (cards and controls), `examples/example-insights.js` (fictional wall for EXAMPLE DATA), `assets/the-bmg-wordmark-blocks-wwbd.svg` and `assets/portrait-circle-navyteal-dark.svg` (lockup; both pure vector, no raster, no links; the portrait is titled "Illustrated portrait").  Fonts are the existing Space Grotesk and IBM Plex Mono.
 
 ## Queued follow-ups (not in 00.14.000)
 - Restyle Kanban and Daily Focus to the same five-step palette.
