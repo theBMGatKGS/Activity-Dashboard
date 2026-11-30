@@ -61,7 +61,9 @@
     const upd = typeof o.updated_at === "string" && !isNaN(Date.parse(o.updated_at)) ? o.updated_at : null;
     const clamps = parseClamps(o.clock_clamps, base, upd); if (clamps.bad) probs.push(clamps.bad);   // 00.14.001: clock override records (own machine's only)
     const revokes = parseRevokes(o.clock_revokes, base);
-    return { machine: base, events, reports, clamps: clamps.list, revokes, updated_at: typeof o.updated_at === "string" && !isNaN(Date.parse(o.updated_at)) ? new Date(Date.parse(o.updated_at)).toISOString() : null, bad: probs.length ? `${name}: ${probs.join("; ")}` : null };
+    // QA R3-M1: any "adopted" key at all (even a malformed one) means this file isn't a save by its own machine
+    const adopted = o.adopted === undefined ? null : { by: o.adopted && typeof o.adopted.by === "string" && validMachine(o.adopted.by) ? o.adopted.by : "?", at: o.adopted && isoOk(o.adopted.at) ? new Date(Date.parse(o.adopted.at)).toISOString() : null };
+    return { machine: base, events, reports, clamps: clamps.list, revokes, adopted, updated_at: typeof o.updated_at === "string" && !isNaN(Date.parse(o.updated_at)) ? new Date(Date.parse(o.updated_at)).toISOString() : null, bad: probs.length ? `${name}: ${probs.join("; ")}` : null };
   }
   // 00.09.001 (O1): a clock report counts for 24 h from when it was made ("at") or from the reporter's last write (the file's
   // updated_at), whichever is earlier. Older reports are ignored, so a fixed clock stops being flagged.
@@ -72,12 +74,15 @@
     return nowMs - Math.min(...ts) <= (hours || 24) * 3.6e6;
   }
   // reports: [{about, ahead_min}] — this machine telling the others their clock looks ahead (D5: the warning shows on both)
-  function serialize(machine, events, nowIso, reports, clamps, revokes) {
+  // adopted (QA R3-M1): {by, at} when ANOTHER computer re-saved this machine's file (a plaintext copy adopted into an encrypted
+  // folder).  The owner's own saves never carry it, so the mark lasts until the owner itself writes its file again.
+  function serialize(machine, events, nowIso, reports, clamps, revokes, adopted) {
     const own = dedupe(events.filter(e => e.machine === machine)).sort(cmp);
     const o = { app: "activity-dashboard", kind: "dash-time-log", version: 1, machine, updated_at: nowIso, events: own };
     if (reports && reports.length) o.clock_reports = reports;
     if (clamps && clamps.length) o.clock_clamps = clamps.map(k => ({ id: k.id, by: k.by, at: k.at, items: k.items, files: k.files }));   // 00.14.001: this machine's clock overrides; every machine applies them
     if (revokes && revokes.length) o.clock_revokes = revokes.map(r => ({ id: r.id, at: r.at }));   // and their undos
+    if (adopted && adopted.by) o.adopted = { by: adopted.by, at: adopted.at };
     return JSON.stringify(o, null, 1) + "\n";
   }
   // Same eid twice with different content (corrupt/hand-edited file): keep the greater one by cmp, whatever the file order (F3b).
@@ -276,6 +281,21 @@
   //   - it was saved no earlier than m's newest normal (not-ahead) stamp in ANY of m's files, conflict copies included.
   // Then m's newest save was made by a clock that agrees with this one, after everything m wrote: m was the fast one.  An old
   // main file next to a newer conflict copy proves nothing, and is refused.  files: {fileName: events} of the other machines.
+  const sameEdit = e => e.eid + "|" + Date.parse(e.ts) + "|" + (e.c || 0);
+  // QA R3-M1/R3-L1: adopt another machine's plaintext time file into an encrypted folder.  Merges the existing encrypted copy
+  // (oldText, may be null): events, clamps and undo records of both are kept.  updated_at is the source's, or the later of it and
+  // the old copy's, NEVER this computer's now (that would be a save time this machine never made, and fake the no-GitHub proof).
+  // The result carries adopted: {by, at} so the override gate never counts it as that machine's own save.
+  function adoptTimeFile(text, name, oldText, by, nowIso) {
+    const p = parseTimeFile(text, name); if (!p.machine) throw new Error(p.bad || "not a time log");
+    const q = oldText != null ? parseTimeFile(oldText, name) : null, both = q && q.machine === p.machine ? [p, q] : [p];
+    const upd = both.map(x => x.updated_at).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).pop() || null;
+    const uniq = (list, key) => { const m = new Map(); list.forEach(x => { if (!m.has(key(x))) m.set(key(x), x); }); return [...m.values()]; };
+    const events = dedupe([].concat(...both.map(x => x.events))), reports = p.reports.length ? p.reports : (q && q.reports) || [];
+    const clamps = uniq([].concat(...both.map(x => x.clamps || [])), k => k.by + "|" + k.id), revokes = uniq([].concat(...both.map(x => x.revokes || [])), r => r.by + "|" + r.id);
+    const body = serialize(p.machine, events, upd, reports, clamps, revokes, by && by !== p.machine ? { by, at: nowIso } : null);
+    return { machine: p.machine, body, updated_at: upd, events: events.length, clamps: clamps.length, revokes: revokes.length };
+  }
   function overrideGate(o) {
     const now = o.nowMs, lim = now + FUTURE_MS, machines = [...new Set((o.offenders || []).map(x => x.machine))].sort();
     if (o.hubOn) {
@@ -288,10 +308,12 @@
       const main = fileName(m), t = Date.parse(ft[main] || "");
       if ((o.offenders || []).some(x => x.kind === "file" && x.machine === m)) { reasons[m] = "one of its time files is itself ahead of this clock"; return; }
       if (!files[main] || isNaN(t)) { reasons[m] = `its main file ${main} hasn't been read`; return; }
+      const ad = (o.adopted || {})[main];   // QA R3-M1: a file another computer re-saved (adopted) proves nothing about m's clock
+      if (ad && ad.by !== m) { reasons[m] = `its main file was last saved by ${ad.by === "?" ? "another computer" : ad.by} (adopted from a plaintext copy), not by ${m} itself`; return; }
       if (t > lim) { reasons[m] = "its main file was saved with a clock ahead of this one"; return; }
       const evs = [].concat(...names.map(n => (files[n] || []).filter(e => e.machine === m))), voided = supersededBy(evs);
-      const live = evs.filter(e => !isVoided(voided, e)), inMain = new Set((files[main] || []).map(e => e.eid));
-      if (live.some(e => Date.parse(e.ts) > lim && !inMain.has(e.eid))) { reasons[m] = "some of its future-dated edits are only in a conflict copy, not in its main file"; return; }
+      const live = evs.filter(e => !isVoided(voided, e)), inMain = new Set((files[main] || []).map(sameEdit));   // QA R3-I1: the same edit, not just the same eid
+      if (live.some(e => Date.parse(e.ts) > lim && !inMain.has(sameEdit(e)))) { reasons[m] = "some of its future-dated edits are only in a conflict copy, not in its main file"; return; }
       const newest = live.reduce((a, e) => { const x = Date.parse(e.ts); return x <= lim && x > a ? x : a; }, -Infinity);
       if (newest > t) { reasons[m] = "it has edits newer than its last save of its main file (in a conflict copy)"; return; }
     });
@@ -384,5 +406,5 @@
     return out;
   }
   g.DASH = g.DASH || {};
-  g.DASH.sync = { MACHINE_RE, fileName, isTimeFile, validMachine, validEvent, parseTimeFile, fileMachine, clock, futureStamps, quarantine, restamp, clockLooksBehind, parseClamps, parseRevokes, overrideGate, applyClamps, fileTimeAcked, aheadReport, clampPlan, clampPreview, serverSkew, SERVER_TOL_MS, MAX_CLAMP_ITEMS, adjusted, normalize, canon, FUTURE_MS, serialize, liveReport, dedupe, fold, materialize, diff, migrationEvents, cmp };
+  g.DASH.sync = { MACHINE_RE, fileName, isTimeFile, validMachine, validEvent, parseTimeFile, adoptTimeFile, fileMachine, clock, futureStamps, quarantine, restamp, clockLooksBehind, parseClamps, parseRevokes, overrideGate, applyClamps, fileTimeAcked, aheadReport, clampPlan, clampPreview, serverSkew, SERVER_TOL_MS, MAX_CLAMP_ITEMS, adjusted, normalize, canon, FUTURE_MS, serialize, liveReport, dedupe, fold, materialize, diff, migrationEvents, cmp };
 })(typeof window !== "undefined" ? window : globalThis);

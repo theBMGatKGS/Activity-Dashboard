@@ -5,6 +5,7 @@
 - The override runs only when this computer's clock is shown to be right.  With GitHub sync on, GitHub's clock is checked.  Without it, the computer that looks ahead must have saved its main time file since with a correct clock, after all its other edits (conflict copies included): open the dashboard there, let OneDrive finish syncing, and make any change, then try again.
 - Click **My clocks are correct, repair anyway** to apply.  Enter and Space don't apply it, and Escape closes the dialog.  Your time file is backed up first.  The stale future-dated changes are re-stamped to now or earlier, in their original order, and the dialog first tells you how many entries will then show a newer edit.
 - **File → Undo last clock override…** takes it back on every computer.
+- In an encrypted folder, another computer's plaintext time file is now encrypted with its own save time and its override records intact.  A file this computer re-saved never counts as the other computer's proof.
 
 ## 00.14.000_261129 (Nov 29 2026)
 - New **Insights** tab (after Kanban) and a standalone `insights.html` wall: a sphere of your accounts, contacts, projects, trips and health, with Day, Week, Month and Year windows and Dynamic or Calm motion.

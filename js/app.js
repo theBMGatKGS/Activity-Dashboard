@@ -261,7 +261,7 @@
   // This machine writes only Data/time-<machine>.json; it reads every Data/time-*.json (conflict copies too) and folds
   // them with DASH.sync (last writer wins per entry: timestamp, then machine name). IndexedDB keeps a cache + this machine's events.
   const R2 = DASH.sync, POLL_MS = (CFG.pollSeconds || 60) * 1000;
-  Object.assign(S, { unsyncedStores: new Set(), pendingHeld: false, saveProblems: {}, clock: R2.clock(), future: [], fileProblems: {}, machine: null, own: [], fileEvents: {}, seen: {}, problems: [], myClamps: [], fileClamps: {}, myRevokes: [], fileRevokes: {}, dir: null, dirStored: null, granted: false, lastSync: null, machines: [], view0: { entries: [], removedCal: [], domainMap: {} } });
+  Object.assign(S, { unsyncedStores: new Set(), pendingHeld: false, saveProblems: {}, clock: R2.clock(), future: [], fileProblems: {}, machine: null, own: [], fileEvents: {}, seen: {}, problems: [], myClamps: [], fileClamps: {}, myRevokes: [], fileRevokes: {}, fileAdopted: {}, dir: null, dirStored: null, granted: false, lastSync: null, machines: [], view0: { entries: [], removedCal: [], domainMap: {} } });
   const isExample = () => S.snap && S.snap.example && !S.allowExampleWrites;
   function allRevokes() { return (S.myRevokes || []).concat(...Object.values(S.fileRevokes || {})); }
   function allClamps() { const seen = new Set(), out = []; (S.myClamps || []).concat(...Object.values(S.fileClamps || {})).forEach(k => { if (k && !seen.has(k.by + "|" + k.id)) { seen.add(k.by + "|" + k.id); out.push(k); } }); return out; }
@@ -357,9 +357,13 @@
     const cl = allClamps(), rv = allRevokes(), others = effEvents().filter(e => e.machine !== S.machine);
     const times = {}; Object.entries(S.fileUpdated || {}).forEach(([n, t]) => { if (!n.startsWith("picked:") && R2.fileMachine(n) !== S.machine && t) times[n] = t; });
     // QA R2-M1: the other machines' events per file (effective stamps), so the no-GitHub proof can tell a main file from a conflict copy
-    const eff = new Map(effEvents().map(e => [e.machine + "|" + e.eid, e])), files = {};
-    Object.entries(S.fileEvents).forEach(([n, evs]) => { if (!n.startsWith("picked:") && R2.fileMachine(n) !== S.machine) files[n] = (evs || []).map(e => eff.get(e.machine + "|" + e.eid) || e); });
-    return Object.assign(R2.aheadReport(others, times, now, cl, rv), { fileTimes: times, files });
+    // QA R3-I1: a file's copy of an edit takes the effective (clamped) stamp only if it IS the edit that won (same ts and c), so the
+    // gate can match edits on (eid, ts, c) and a different copy of an eid keeps its own stamp
+    const key = e => e.machine + "|" + e.eid, eff = new Map(effEvents().map(e => [key(e), e])), won = new Map(R2.dedupe(allEvents()).map(e => [key(e), e])), files = {};
+    const pick = e => { const w = won.get(key(e)); return w && Date.parse(w.ts) === Date.parse(e.ts) && (w.c || 0) === (e.c || 0) ? eff.get(key(e)) || e : e; };
+    Object.entries(S.fileEvents).forEach(([n, evs]) => { if (!n.startsWith("picked:") && R2.fileMachine(n) !== S.machine) files[n] = (evs || []).map(pick); });
+    const adopted = {}; Object.entries(S.fileAdopted || {}).forEach(([n, a]) => { if (R2.fileMachine(n) !== S.machine) adopted[n] = a; });   // QA R3-M1
+    return Object.assign(R2.aheadReport(others, times, now, cl, rv), { fileTimes: times, files, adopted });
   }
   // Clamps and undos found in this machine's own file (e.g. after a browser cache clear) are adopted, so they are written again.
   function adoptOwnClamps(list, revs) {
@@ -412,7 +416,7 @@
   async function clockOverride(ah) {
     const blocked = locked() ? "Unlock the Data folder first (the override is saved in your encrypted time file)." : isExample() ? "Example data is showing; there is nothing to repair." : !S.dir ? "Connect the Data folder first." : null;
     const now = Date.now(), hubOn = !!S.hub, sk = hubOn ? readServer() : null;
-    const gate = R2.overrideGate({ hubOn, skew: sk, offenders: ah.offenders, fileTimes: ah.fileTimes, files: ah.files, nowMs: now });
+    const gate = R2.overrideGate({ hubOn, skew: sk, offenders: ah.offenders, fileTimes: ah.fileTimes, files: ah.files, adopted: ah.adopted, nowMs: now });
     const planFor = t => R2.clampPlan(effEvents(), t, { by: S.machine, startOf: startOfCal(), fileTimes: aheadNow(t).fileTimes });
     const plan = planFor(now), prev = R2.clampPreview(allEvents(), allClamps(), plan.clamp, now, CFG.holdHours || 24, allRevokes());
     const refused = !gate.ok && !gate.pending, why = blocked || (plan.tooMany ? `Too many future stamps (${plan.changed}) for one override; ask for help.` : null);
@@ -435,7 +439,7 @@
     // Apply: the check again, final this time (GitHub on and still no reading: one normal sync write, then refuse if still none).
     let sk2 = hubOn ? readServer() : null;
     if (hubOn && !sk2) { try { await writeOwn(); } catch (e) { /* reported by writeOwn */ } sk2 = readServer(); }
-    const t = Date.now(), ah2 = aheadNow(t), g2 = R2.overrideGate({ hubOn, skew: sk2, offenders: ah2.offenders, fileTimes: ah2.fileTimes, files: ah2.files, nowMs: t, final: true });
+    const t = Date.now(), ah2 = aheadNow(t), g2 = R2.overrideGate({ hubOn, skew: sk2, offenders: ah2.offenders, fileTimes: ah2.fileTimes, files: ah2.files, adopted: ah2.adopted, nowMs: t, final: true });
     if (sk2) base.server = { source: sk2.source, skew_s: Math.round(sk2.skewMs / 1000) };
     if (!g2.ok) { banner(`⚠ Clock override refused: ${sk2 && !sk2.ok ? skewText(sk2) : g2.why}.  Nothing was changed.`, true); await logOverride(Object.assign(base, { result: `refused: ${g2.why}` })); return; }
     const p2 = planFor(t);
@@ -728,10 +732,12 @@
         const text = (await readName(name)).text, purpose = purposeOf(name);
         let target, body;
         if (purpose === "time") {
-          target = name + ENC; const p = R2.parseTimeFile(text, name); if (!p.machine) throw new Error(p.bad || "not a time log");
-          let events = p.events, reports = p.reports;
-          try { const old = await V.decrypt(S.vault.key, S.vault.kr, (await readName(target)).text, "time"), q = R2.parseTimeFile(old, name); events = R2.dedupe(q.events.concat(events)); } catch (e) { if (e && e.name !== "NotFoundError" && !/not found/i.test(e.message || "")) throw e; }
-          body = R2.serialize(p.machine, events, new Date().toISOString(), reports);
+          target = name + ENC;
+          let old = null;
+          try { old = await V.decrypt(S.vault.key, S.vault.kr, (await readName(target)).text, "time"); } catch (e) { if (e && e.name !== "NotFoundError" && !/not found/i.test(e.message || "")) throw e; }
+          // QA R3-M1/R3-L1: keep the source's own updated_at (or the old copy's, if later), never this clock's now; keep both copies'
+          // clamps and undo records; mark it adopted by this computer, so it never counts as that machine's own save
+          body = R2.adoptTimeFile(text, name, old, S.machine, new Date().toISOString()).body;
         } else if (purpose === "snapshot") {
           target = "inbox-snapshot.json" + ENC; const raw = parseSnapshotText(name, text);
           try { R.readSnapshot(raw); } catch (e) { throw new Error("snapshot rejected (" + e.message + "); not encrypted or uploaded, the previous one is kept"); }   // 00.04.001
@@ -1055,6 +1061,7 @@
         try {
           if (isEnc) r.text = await V.decrypt(S.vault.key, S.vault.kr, r.text, purpose);
           if (purpose === "time") { const p = R2.parseTimeFile(r.text, inner); if (p.bad) S.fileProblems[name] = p.bad; S.fileEvents[inner] = p.events; (S.fileReports = S.fileReports || {})[inner] = p.reports || []; (S.fileUpdated = S.fileUpdated || {})[inner] = p.updated_at; S.fileClamps[inner] = p.clamps || []; S.fileRevokes[inner] = p.revokes || [];
+            if (p.adopted) (S.fileAdopted = S.fileAdopted || {})[inner] = p.adopted; else if (S.fileAdopted) delete S.fileAdopted[inner];   // QA R3-M1
             if (R2.fileMachine(inner) === S.machine) adoptOwnClamps(p.clamps, p.revokes); changed = true; }
           else if (purpose === "log") logObj = parseLogJs(r.text);
           else if (purpose === "revenue") { /* autoloadRevenue reads revenue-potential.js.enc after this pass */ }
@@ -1081,6 +1088,7 @@
     }
     if (S.vault.plainLeft.length) S.problems.push(`${S.vault.plainLeft.length} plaintext file(s) still in the Data folder (File → Encryption… → Delete plaintext originals)`);
     Object.keys(S.fileEvents).forEach(n => { if (!n.startsWith("picked:") && !names.has(n)) { delete S.fileEvents[n]; changed = true; } });
+    Object.keys(S.fileAdopted || {}).forEach(n => { if (!names.has(n)) delete S.fileAdopted[n]; });
     Object.keys(S.fileUpdated || {}).forEach(n => { if (!n.startsWith("picked:") && !names.has(n)) { delete S.fileUpdated[n]; changed = true; } });   // a removed file's time no longer counts (R2-M1)
     Object.keys(S.fileProblems).forEach(n => { if (!names.has(n)) delete S.fileProblems[n]; });
     S.problems.push(...Object.values(S.fileProblems));

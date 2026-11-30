@@ -191,6 +191,54 @@ with sync_playwright() as p:
     asked = [m for m in dialogs[n0:] if "older version" in m]
     check(len(asked) == 1 and "now stored encrypted" in asked[0] and "legacy-test-db" not in le.evaluate(DBS), "legacy + encrypted folder: verified after encryption, OK deletes the old database")
     leaks, plain, _ = cache_clean(le); check(not leaks and not plain and le.evaluate("DASH.app.state.entries.some(e => e.id === 'i-old1')"), "legacy + encrypted folder: copied data kept, cache has no plaintext")
+    # --- 00.14.001 round 4 (QA R3-M1, R3-L1): QA's exact case.  Encrypted folder, this clock 180 min slow, GitHub sync off, and a
+    # plaintext time-beta.json holding beta's newer 50 is adopted.  It must keep beta's own updated_at, be marked adopted, never
+    # count as beta's proof save, the override must be refused, and 50 must still win.  Then adoption keeps clamps and undo records.
+    import datetime, time as _t
+    d4 = tmp / "Data4"; d4.mkdir(); (d4 / "inbox-snapshot.json").write_text(json.dumps(snap))
+    REAL = _t.time(); SLOW = REAL - 3 * 3600; isoz = lambda x: _t.strftime("%Y-%m-%dT%H:%M:%S.000Z", _t.gmtime(x))
+    cs = b.new_context(viewport={"width": 1440, "height": 900}); cs.clock.set_system_time(datetime.datetime.fromtimestamp(SLOW, datetime.timezone.utc))
+    cs.expose_function("__fs", fs_for(d4)); cs.add_init_script(FS_JS)
+    al = cs.new_page(); al.on("pageerror", lambda e: errors.append(f"alpha: {e}")); al.on("dialog", on_dialog)
+    al.goto((app / "index.html").as_uri() + "?view=dashboard&machine=alpha&calm=1"); ready(al)
+    check(round((REAL - al.evaluate("Date.now()") / 1000) / 60) == 180, "R3-M1 setup: this page's clock is 180 min slow")
+    menu(al, "encryption"); al.wait_for_selector("#vaultsetup"); al.fill("#vp1", PASS1); al.fill("#vp2", PASS1); al.click("#vs-ok")
+    al.wait_for_selector("#rk-value", timeout=20000); al.check("#rk-done"); al.click("#rk-ok")
+    al.wait_for_function("() => (document.querySelector('#toast')||{}).textContent.startsWith('Data folder encrypted')", timeout=20000)
+    eid = al.evaluate("(() => { const S = DASH.app.state, e = S.entries[0]; e.minutes = 40; DASH.app.commit(); return e.id; })()"); al.evaluate("DASH.app.flush()")
+    ent = al.evaluate(f"(() => JSON.parse(JSON.stringify(DASH.app.state.entries.find(x => x.id === {json.dumps(eid)}))))()")
+    dat = {k: ent[k] for k in ("date", "minutes", "audience", "subject", "source", "confirmed") if k in ent}; dat["id"] = eid
+    (d4 / "time-beta.json").write_text(json.dumps({"app": "activity-dashboard", "kind": "dash-time-log", "version": 1, "machine": "beta", "updated_at": isoz(REAL - 3600),
+        "events": [{"eid": "beta.old", "ts": isoz(REAL - 10 * 3600), "c": 0, "machine": "beta", "op": "upsert", "id": eid, "data": dict(dat, minutes=1)},
+                   {"eid": "beta.newer", "ts": isoz(REAL - 3600), "c": 0, "machine": "beta", "op": "upsert", "id": eid, "data": dict(dat, minutes=50)}]}))
+    al.evaluate("DASH.app.syncNow()"); al.evaluate("DASH.app.syncNow()"); al.evaluate("DASH.app.flush()")
+    VAL = f"(DASH.app.state.entries.find(x => x.id === {json.dumps(eid)}) || {{}}).minutes"
+    upd = al.evaluate("DASH.app.state.fileUpdated['time-beta.json']"); adp = al.evaluate("DASH.app.state.fileAdopted['time-beta.json']")
+    check("time-beta.json.enc" in os.listdir(d4) and "time-beta.json" not in os.listdir(d4) and upd == isoz(REAL - 3600) and adp and adp.get("by") == "alpha",
+          f"R3-M1 adoption keeps beta's own updated_at (not this clock's now) and marks it adopted by alpha ({upd}, {adp})")
+    al.evaluate("document.querySelector('[data-act=repairClock]').click()"); al.wait_for_selector("#clockoverride"); co = al.inner_text("#co-server")
+    check("Refused" in co and not al.is_enabled("#co-ok") and "agrees" not in co and "since saved" not in co,
+          f"R3-M1 the override is refused, and the dialog doesn't claim beta saved with an agreeing clock: {co[:200]!r}")
+    al.keyboard.press("Escape"); check(al.evaluate(VAL) == 50, "R3-M1 beta's newer 50 still wins")
+    # R3-L1: a plaintext file carrying clamp and undo records keeps them through adoption (merged with the old .enc copy's)
+    gk = al.evaluate("""((real) => { const Y = DASH.sync, at = ms => new Date(ms).toISOString(), E = (eid, ms, id) => ({ eid, ts: at(ms), c: 0, machine: 'gamma', op: 'upsert', id,
+        data: { date: '2026-11-30', minutes: 5, audience: 'Owner/operator', subject: 'Account strategy', source: 'manual', confirmed: true } });
+      const ok = E('gamma.ok', real - 4 * 3600e3, 'i-g1'), fut = E('gamma.fut', real + 5 * 3600e3, 'i-g2'), k = Y.clampPlan([ok, fut], real - 3600e3, { by: 'gamma' }).clamp;
+      return { text: Y.serialize('gamma', [ok, fut], at(real - 3600e3 + 1000), [], [k], [{ id: 'gamma.k0', at: at(real - 3600e3) }]), id: k.id }; })""" + f"({int(REAL * 1000)})")
+    (d4 / "time-gamma.json").write_text(gk["text"]); al.evaluate("DASH.app.syncNow()"); al.evaluate("DASH.app.syncNow()")
+    kept = al.evaluate("({ c: (DASH.app.state.fileClamps['time-gamma.json'] || []).map(k => k.id), r: (DASH.app.state.fileRevokes['time-gamma.json'] || []).map(r => r.id) })")
+    check("time-gamma.json.enc" in os.listdir(d4) and kept["c"] == [gk["id"]] and kept["r"] == ["gamma.k0"], f"R3-L1 adoption keeps the file's clamp and undo records ({kept})")
+    # The adopted mark on its own refuses, wired through the app: delta's file would prove delta (saved with a clock that agrees with
+    # this one, after its stale stamp) if delta had saved it, but this computer adopted it
+    for n in ("time-beta.json.enc", "time-gamma.json.enc"): (d4 / n).unlink()
+    DE = lambda e, ts, i: {"eid": e, "ts": ts, "c": 0, "machine": "delta", "op": "upsert", "id": i, "data": dict(dat, id=i, minutes=7)}
+    (d4 / "time-delta.json").write_text(json.dumps({"app": "activity-dashboard", "kind": "dash-time-log", "version": 1, "machine": "delta", "updated_at": isoz(SLOW - 60),
+        "events": [DE("delta.ok", isoz(SLOW - 7200), "i-d1"), DE("delta.st", isoz(SLOW + 7200), "i-d2")]}))
+    al.evaluate("DASH.app.syncNow()"); al.evaluate("DASH.app.syncNow()"); al.evaluate("DASH.app.flush()")
+    al.evaluate("document.querySelector('[data-act=repairClock]').click()"); al.wait_for_selector("#clockoverride"); co = al.inner_text("#co-server")
+    check("Refused" in co and "adopted" in co and not al.is_enabled("#co-ok"), f"R3-M1 a file this computer adopted never counts as its machine's own proof save: {co[:240]!r}")
+    al.keyboard.press("Escape")
+    cs.close()
     b.close()
 check(not errors, "no page errors" + (f": {errors[:3]}" if errors else ""))
 print("T21 PASS" if ok else "T21 FAIL"); sys.exit(0 if ok else 1)

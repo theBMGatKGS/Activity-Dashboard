@@ -578,4 +578,51 @@ const st = evs => JSON.stringify(Y.materialize(Y.fold(evs)));
     "OV46 an undone override no longer acknowledges the stale file time: the guard trips again");
   check(Y.aheadReport([], ft, real, [k], [{ by: "imac", id: "mac.u1" }]).offenders.length === 0, "OV47 a revoke from another machine doesn't withdraw it");
 }
+
+// ---- 00.14.001 round 4: QA R3-M1 (adoption must not fake the proof), R3-L1 (adoption keeps clamps and undos), R3-I1 ----
+{
+  const real = Date.parse("2026-11-30T18:30:00Z"), H = 3.6e6, at = ms => new Date(ms).toISOString(), aNow = real - 3 * H;
+  const ev = (machine, eid, ms, id, min, c) => ({ eid, ts: at(ms), c: c || 0, machine, op: "upsert", id, data: E(id, min, { date: "2026-11-30" }) });
+  const old = ev("beta", "b.old", real - 10 * H, "y", 1), a40 = ev("alpha", "a.edit", real - 5 * H, "y", 40), b50 = ev("beta", "b.newer", real - H, "y", 50);
+  const plain = Y.serialize("beta", [old, b50], at(real - H), []);
+  const gateOf = (files, parsed, nowMs) => {   // as app.js aheadNow() + clockOverride() build it
+    const ft = {}, ad = {}; Object.entries(parsed).forEach(([n, p]) => { ft[n] = p.updated_at; if (p.adopted) ad[n] = p.adopted; });
+    const off = Y.aheadReport([].concat(...Object.values(files)), ft, nowMs, [], []).offenders;
+    return Y.overrideGate({ hubOn: false, offenders: off, fileTimes: ft, files, adopted: ad, nowMs, final: true });
+  };
+  // QA's exact case: encrypted folder, this clock (alpha) 180 min slow, GitHub off, a plaintext time-beta.json holding the newer 50, adopted here
+  const ad = Y.adoptTimeFile(plain, "time-beta.json", null, "alpha", at(aNow)), p = Y.parseTimeFile(ad.body, "time-beta.json");
+  check(p.updated_at === at(real - H) && p.adopted && p.adopted.by === "alpha", `OV48 QA R3-M1: adoption keeps beta's own updated_at (not this clock's now) and marks the file adopted by alpha (${p.updated_at})`);
+  const g = gateOf({ "time-beta.json": p.events }, { "time-beta.json": p }, aNow);
+  check(!g.ok && !/agrees/.test(g.why), `OV49 QA R3-M1: after adoption the override is refused, and nothing claims beta saved with an agreeing clock (${g.why})`);
+  check(view(Y.quarantine([a40].concat(p.events), aNow, 24).live).entries.find(e => e.id === "y").minutes === 50, "OV50 QA R3-M1: beta's newer 50 still wins after adoption");
+  // QA r3gate.js V5 through the real adoption path, including an old .enc copy that the old build stamped with this clock's now
+  const oldEnc = Y.serialize("beta", [old, b50], at(aNow), []), ad2 = Y.adoptTimeFile(plain, "time-beta.json", oldEnc, "alpha", at(aNow)), p2 = Y.parseTimeFile(ad2.body, "time-beta.json");
+  check(p2.updated_at === at(real - H) && !gateOf({ "time-alpha.json": [a40], "time-beta.json": p2.events }, { "time-beta.json": p2 }, aNow).ok, "OV51 QA V5 via adoptTimeFile: the later of the two updated_at values is kept, and the gate refuses after adoption");
+  // The adopted mark on its own refuses: a file that would otherwise prove its machine (gamma was fast, has since saved correctly)
+  const gOk = ev("gamma", "g.ok", real - 30 * H, "x", 10), gFut = ev("gamma", "g.fut", real + 6 * H, "z", 20);
+  const gPlain = Y.serialize("gamma", [gOk, gFut], at(real - 20 * H), []), own = Y.parseTimeFile(gPlain, "time-gamma.json"), adp = Y.parseTimeFile(Y.adoptTimeFile(gPlain, "time-gamma.json", null, "alpha", at(real)).body, "time-gamma.json");
+  check(gateOf({ "time-gamma.json": own.events }, { "time-gamma.json": own }, real).ok, "OV52 gamma's own save proves it (the reported case)");
+  const gA = gateOf({ "time-gamma.json": adp.events }, { "time-gamma.json": adp }, real);
+  check(!gA.ok && /adopted/.test(gA.reasons.gamma), `OV53 the same file adopted by this computer proves nothing: refused (${gA.reasons.gamma})`);
+  check(Y.parseTimeFile(Y.serialize("gamma", [gOk, gFut], at(real), []), "time-gamma.json").adopted === null, "OV54 the owner's next own save carries no adopted mark");
+  check(Y.parseTimeFile(Y.adoptTimeFile(gPlain, "time-gamma.json", null, "gamma", at(real)).body, "time-gamma.json").adopted === null, "OV55 a machine adopting its own plaintext file doesn't mark it");
+  const forged = JSON.parse(gPlain); forged.adopted = { by: 42 }; const pf = Y.parseTimeFile(JSON.stringify(forged), "time-gamma.json");
+  check(pf.adopted && pf.adopted.by === "?" && !gateOf({ "time-gamma.json": pf.events }, { "time-gamma.json": pf }, real).ok, "OV56 a malformed adopted mark still counts as adopted (refused)");
+  // R3-L1: clamps and undo records of the plaintext file AND the old .enc copy survive adoption
+  const bOk = ev("beta", "b.ok", real - 3 * H, "q", 1), bF1 = ev("beta", "b.f1", real + 5 * H, "q", 2), bF2 = ev("beta", "b.f2", real + 6 * H, "r", 3);
+  const k1 = Y.clampPlan([bOk, bF1], real, { by: "beta" }).clamp, k2 = Object.assign(Y.clampPlan([bOk, bF2], real, { by: "beta" }).clamp, { id: "beta.k2" });
+  const pl = Y.serialize("beta", [bOk, bF1, bF2], at(real), [], [k1], [{ id: k1.id, at: at(real) }]), oe = Y.serialize("beta", [bOk, bF2], at(real - 60000), [], [k2], [{ id: "beta.k0", at: at(real - 60000) }]);
+  const pk = Y.parseTimeFile(Y.adoptTimeFile(pl, "time-beta.json", oe, "alpha", at(real)).body, "time-beta.json");
+  check(pk.clamps.map(k => k.id).sort().join() === [k1.id, "beta.k2"].sort().join() && pk.revokes.map(r => r.id).sort().join() === [k1.id, "beta.k0"].sort().join() && pk.events.length === 3,
+    `OV57 QA R3-L1: adoption keeps both copies' clamps and undo records (${pk.clamps.map(k => k.id)} / ${pk.revokes.map(r => r.id)})`);
+  // R3-I1: check 3 matches the same edit (eid, ts, c), not just the eid (QA V4)
+  const mainX = ev("beta", "b.x", real - 6 * H, "y", 45), copyX = ev("beta", "b.x", real - H, "y", 50);
+  const fV4 = { "time-alpha.json": [a40], "time-beta.json": [old, mainX], "time-beta-PC.json": [copyX] }, tV4 = { "time-beta.json": at(real - 6 * H) };
+  const gV4 = Y.overrideGate({ hubOn: false, offenders: Y.aheadReport([old, mainX, copyX], tV4, aNow, []).offenders, fileTimes: tV4, files: fV4, nowMs: aNow, final: true });
+  check(!gV4.ok && /only in a conflict copy/.test(gV4.reasons.beta), "OV58 QA R3-I1 (V4): the same eid with another stamp in a conflict copy is not 'in the main file': refused");
+  const cX = Object.assign({}, copyX, { c: 1, ts: mainX.ts });
+  const fC = { "time-beta.json": [old, mainX], "time-beta-PC.json": [cX] }, gC = Y.overrideGate({ hubOn: false, offenders: [{ machine: "beta", kind: "stamps" }], fileTimes: tV4, files: Object.assign({}, fC, { "time-beta-PC.json": [Object.assign({}, cX, { ts: at(real + H) })] }), nowMs: aNow, final: true });
+  check(!gC.ok, "OV59 R3-I1: a different counter c for the same eid is a different edit too");
+}
 console.log(`\n${pass}/${pass + fail} passed`); if (fail) process.exit(1);
