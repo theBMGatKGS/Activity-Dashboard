@@ -10,7 +10,7 @@
   const uniqSorted = a => [...new Set(a)].sort();
   const num = v => typeof v === "number" && isFinite(v) ? v : null;
 
-  // Focus minutes from time-log work entries: a stub.  Brent asked for Focus to stay empty for now; when he picks a target this returns minutes per day.
+  // Focus minutes from time-log work entries: a stub.  Focus stays empty for now; once a target is chosen this returns minutes per day.
   function focusMinutesFromTime(/* entries, day */) { return null; }
 
   // UTC offset in hours of an IANA zone at an instant, or null when the zone is unknown to this browser.

@@ -173,4 +173,5 @@ with sync_playwright() as p:
     check(ex.evaluate("DASH.app.state.health == null") and ex.evaluate("DASH.db.getRaw('healthStore')") is None, "EXAMPLE DATA: nothing in memory or the cache")
     c2.close(); b.close()
 check(not errors, f"no page errors ({errors[:3]})")
+shutil.rmtree(tmp, ignore_errors=True)   # the encrypted fictional folder is not left in /tmp
 print("T47 " + ("OK" if ok else "FAILED")); sys.exit(0 if ok else 1)

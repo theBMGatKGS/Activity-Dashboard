@@ -200,4 +200,5 @@ with sync_playwright() as p:
 check(not errors, f"no page errors or console errors ({errors[:3]})")
 check(not csp, f"no CSP violations ({csp[:3]})")
 check(not reqs, f"only file:// requests ({reqs[:3]})")
+shutil.rmtree(tmp, ignore_errors=True)   # the encrypted fictional folder is not left in /tmp
 print("T46 " + ("OK" if ok else "FAILED")); sys.exit(0 if ok else 1)

@@ -34,7 +34,7 @@ check(t15.is_t15_image_exempt("assets/icon-512.png", PIN) is False, "a different
 
 def scan_tree(files, denylist=None, extra_env=None):
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="t15-exempt-"))
-    saved = os.environ.get("DASH_DENYLIST")
+    saved = os.environ.get("DASH_DENYLIST"); saved_rel = os.environ.pop("DASH_RELEASE", None)   # these cases are about the exemption, not the release gate
     try:
         for rel, data in files.items():
             dest = tmp / rel
@@ -48,7 +48,7 @@ def scan_tree(files, denylist=None, extra_env=None):
             os.environ["DASH_DENYLIST"] = str(dl)
         # Re-import DENY from the env for this process, then scan.
         t15._dl = os.environ.get("DASH_DENYLIST")
-        t15.DENY = set(open(t15._dl).read().split()) if t15._dl and os.path.exists(t15._dl) else set()
+        t15.MATCHER = t15.denylist_match.Matcher(t15._dl) if t15._dl and os.path.exists(t15._dl) else t15.denylist_match.Matcher(exact=())
         return t15.scan(tmp)
     finally:
         if saved is None:
@@ -56,7 +56,8 @@ def scan_tree(files, denylist=None, extra_env=None):
         else:
             os.environ["DASH_DENYLIST"] = saved
         t15._dl = os.environ.get("DASH_DENYLIST")
-        t15.DENY = set(open(t15._dl).read().split()) if t15._dl and os.path.exists(t15._dl) else set()
+        t15.MATCHER = t15.denylist_match.Matcher(t15._dl) if t15._dl and os.path.exists(t15._dl) else t15.denylist_match.Matcher(exact=())
+        if saved_rel is not None: os.environ["DASH_RELEASE"] = saved_rel
         shutil.rmtree(tmp, ignore_errors=True)
 
 pinned_bytes = (ROOT / REL).read_bytes()
@@ -73,16 +74,16 @@ check(clean == [], "pinned bytes skip money/phone and pass the other T15 checks 
 # Denylist still applies to the pinned file.
 text = pinned_bytes.decode("latin-1").lower()
 token = None
-for m in t15.TOKEN.finditer(text):
+for m in t15.denylist_match.LETTERS.finditer(text):
     tok = m.group(0)
-    if tok.isalpha() and 4 <= len(tok) <= 12:
+    if tok.isalpha() and 4 <= len(tok) <= 12 and len(tok) >= 6:
         token = tok
         break
 check(token is not None, f"found a denylist-able token in the pinned PNG ({token})")
 if token:
-    digest = hashlib.sha256(token.encode()).hexdigest()[:16]
+    digest = t15.denylist_match.hid(token)
     hits = scan_tree({REL: pinned_bytes}, denylist=digest + "\n")
-    check(any(h.startswith(f"{REL}: denylisted term ") for h in hits),
+    check(any(h.startswith(f"{REL}: denylisted form id ") for h in hits),
           "pinned path+sha256 still runs the denylist check (got: %s)" % (hits[:4],))
 
 # Email and domain checks still apply on a sidecar.  The address and host are
