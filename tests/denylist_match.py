@@ -158,6 +158,52 @@ def freshness(path, now=None, max_age_days=None, min_entries=None):
     if age > max_age_days: out.append(f"built {age:.0f} days ago (limit {max_age_days:g})")
     return out
 
+
+# 00.18.002: decode character-code calls and JS/Python string escapes so the
+# release gate can see terms that were hidden as String.fromCharCode, a numeric
+# helper such as L(97, 115, …), or \u / \x / \u{…} sequences.  Only calls
+# whose arguments are all integer literals are expanded, so String.fromCharCode(u8[i])
+# and L("slug") are left alone.  The original text is kept; decoded fragments are
+# appended so later checks still see the source as written.
+FROMCHAR = re.compile(r"(?:String\s*\.\s*fromCharCode|\.fromCharCode)\s*\(\s*((?:\d+\s*,\s*)*\d+)\s*\)")
+CHARHELPER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\(\s*((?:\d+\s*,\s*){1,}\d+)\s*\)")  # 2+ integer args
+
+def _codes_to_text(arglist):
+    nums = []
+    for part in arglist.split(","):
+        part = part.strip()
+        if not part.isdigit():
+            return ""
+        n = int(part)
+        if n < 0 or n > 0x10FFFF:
+            return ""
+        nums.append(n)
+    if not nums:
+        return ""
+    try:
+        return "".join(chr(n) for n in nums)
+    except ValueError:
+        return ""
+
+def expand_encoded(text):
+    """Return text plus any strings reconstructed from character-code calls and from \\u / \\x escapes."""
+    if not text:
+        return text
+    pieces = [text]
+    seen = set()
+    def add(s):
+        if s and s not in seen:
+            seen.add(s)
+            pieces.append(s)
+    for rx in (FROMCHAR, CHARHELPER):
+        for m in rx.finditer(text):
+            add(_codes_to_text(m.group(1)))
+    # Escapes (JS / Python / URL percent-encoding), decoded twice like the matcher fold.
+    un = _unescape(text)
+    if un != text:
+        add(un)
+    return "\n".join(pieces)
+
 class Matcher:
     def __init__(self, path=None, exact=None, sub=None, edge=None, lens=None):
         if path is not None: self.exact, self.sub, self.edge, self.lens = load(path)

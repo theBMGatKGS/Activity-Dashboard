@@ -14,8 +14,8 @@ button,select,input{font:inherit;color:inherit}
 .muted{color:var(--muted)} .faint{color:var(--faint)}
 a{color:var(--info)}
 /* header */
-.top{position:sticky;top:0;z-index:50;height:56px;background:#000;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 14px}
-.brand{display:flex;align-items:center;gap:10px}
+.top{position:sticky;top:0;z-index:50;min-height:56px;height:auto;background:#000;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:4px 14px}
+.brand{display:flex;flex-wrap:wrap;align-items:center;gap:10px;flex:1 1 520px;min-width:0;max-width:100%}
 .brand-badge{height:48px;width:auto;display:block;object-fit:contain}
 .avatar-fb{height:48px;min-width:72px;padding:0 10px;border-radius:16px;background:#0b0e12;border:1px solid #C19039;display:none;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#F6F1EB;letter-spacing:.04em}
 .brand-text{display:flex;flex-direction:column;gap:1px;line-height:1.15}
@@ -29,10 +29,10 @@ a{color:var(--info)}
 .mmenu button{display:block;width:100%;text-align:left;background:none;border:0;padding:6px 12px;cursor:pointer}
 .mmenu button:hover,.mmenu button:focus{background:var(--panel3)}
 .mmenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
-.tabs{display:flex;gap:4px;margin-left:10px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin-left:10px;flex:1 1 100%;min-width:0;max-width:100%}
 .tab{background:none;border:1px solid transparent;border-radius:4px;padding:3px 9px;color:var(--muted);cursor:pointer}
 .tab[aria-selected=true]{background:var(--accent);color:#fff}
-.right{display:flex;align-items:center;gap:10px}
+.right{display:flex;align-items:center;gap:10px;flex:0 1 auto}
 .chip{display:inline-flex;align-items:center;gap:3px;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;border:1px solid var(--line);background:var(--surface2);color:var(--ink);white-space:nowrap}
 .asof{font-weight:600}
 .asof.stale{color:var(--inctx);background:var(--incbg);border-color:#5e4512}

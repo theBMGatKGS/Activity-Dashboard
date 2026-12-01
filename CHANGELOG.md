@@ -1,5 +1,34 @@
 # Changelog — Activity Dashboard
 
+## 00.18.002_261201 (Dec 1 2026)
+- **Rules stay out of the public tree.**  Region and brand-wording lists load at runtime from `ci-rules.json.enc` in the encrypted Data folder (purpose `ci-rules`).  A Hub pack import is refused until that file is present and valid.  The example pack may still be shown without rules.  The Strategy Hub snapshot writer on the PC remains the main filter.
+- **No character-code encodings, and no readers for pre-ship names.**  00.15 through 00.18 never shipped, and Hub 00.03.001 already uses the current filenames and field names, so the dashboard no longer reads the older keys or filenames.
+- **T15 decodes encodings.**  `tests/check_no_real_data.py` expands `String.fromCharCode`, integer helper calls such as `L(97, 115, …)`, and `\u` / `\x` escapes, then checks the decoded text against the denylist.  The denylist itself is unchanged.
+- **SITREP contract.**  The dashboard posts `{scope, audience, since, data}` to the local Hub (`audience` is `mine` or `team`; the on-screen "personal" choice maps to `mine`).  A server reply of `{title, scope, since, sections:[{id, title, body}], model, latencyMs, tokens}` renders without throwing.  A test stubs that response shape.
+- **Unlabeled projects fail closed**, the same as other unlabeled items, unless they are queue drafts.
+
+## 00.18.001_261201 (Dec 1 2026)
+- **Encrypted folder required.**  Competitive & Industry Info packs, review decisions, and contacts have no unencrypted fallback.  If the Data folder or vault is locked, the tab refuses with a clear message.  Hub pack and contacts imports use the same check as other imports.  Lock clears those views and in-memory copies.
+- **Stable contact keys.**  Imported vCard and JSON contacts receive the same key scheme as CSV contacts, so they persist across reloads.
+- **CSP.**  `connect-src` on index, Insights, and Kanban allows `http://127.0.0.1:8787` (the local Hub SITREP) and nothing broader.
+- **Layout.**  The Industry info tab sits after Insights; Contacts sits before Accounts, so Calendar remains immediately after Accounts.  The header tab bar wraps, and the page does not scroll sideways at 820 px.
+- **Export and review.**  Contacts and review-decision exports ask for confirmation and warn that the file is plaintext.  Review ids `__proto__`, `constructor`, and `prototype` are rejected.  Item URLs must be http or https, with `rel=noopener`.  Unlabeled items pass the allowlist only when they are queue drafts.
+
+## 00.18.000_261201 (Dec 1 2026)
+- **Review flow.**  Approve, Needs info, or Decline on Competitive & Industry Info items (this app or the Strategy Hub).  Decisions are stored encrypted as `review-store.json.enc`.  Export review decisions… writes `dash-review-decisions-YYYYMMDD.json` and `dash-intake-YYYY-MM-DD.json` for Hub merge (`merge_intake --decisions`).  The Hub remains the system of record.
+
+## 00.17.000_261201 (Dec 1 2026)
+- **Contacts tab** with file exchange for the Strategy Hub (JSON, vCard, or CSV).  Dedupe is on normalized email.  Team sharing is approved in the Hub; Export Hub-approved only… writes just those rows.  Email, phone, and LinkedIn show only on the card (`noprint`), never on print or the manager sheet.
+
+## 00.16.000_261201 (Dec 1 2026)
+- **SITREP** on Competitive & Industry Info.  The offline nine-section template is built first from the sanitized pack (region / country / state or district / area slice).  If the Strategy Hub server is running on this PC, Ask local Hub server… posts to `http://127.0.0.1:8787/api/sitrep` with header `X-Hub-Token`.  The pairing token is pasted once and stored encrypted (`hub-pairing.json.enc`, purpose `hub-pairing`).  The xAI key never enters this app.  HTML save is available.
+
+## 00.15.000_261201 (Dec 1 2026)
+- **Competitive & Industry Info tab** after Insights.  Layout A (sidebar and cards) is the default, with a switch to C (chips and a timeline).  Approved items and drafts (clearly marked) and RUMOR (clearly marked) are included.  Evidence tags use a neutral glyph and border, not a status color.
+- **Import.**  File → Import Hub pack snapshot… reads a `window.DASH_CI_PACK` assignment (or JSON), re-applies the fail-closed allowlist, and encrypts the pack as `ci-pack.js.enc` (purpose `cipack`).  Restricted, Confidential, and PC-only items, money, wording violations, and secret tokens are dropped.  A failed leak check refuses the import.
+- **Example data** in `examples/example-ci-pack.js` is fictional only (example.com, Example Hall, Northwind Controls, Contoso Fire).  Real pack data is never committed.
+
+
 ## 00.14.001_261130 (Nov 30 2026)
 - **Root cause.**  The DG5c guard in Repair compares this clock with every stamp in the other machines' time files and with their files' `updated_at`.  A stamp written while a clock was fast (for example a Linux computer that reads a local-time built-in clock as UTC at boot) stays in that file, so Repair is refused until real time passes it, even after every clock is right.  The hybrid clock also carries the future stamp forward to edits made after it was seen, and it keeps beating newer edits.
 - **Clock override (clamps).**  When the guard trips, a dialog lists each machine that is ahead, with its stamp count, latest stamp, and file time, and how far ahead each is.  **My clocks are correct, repair anyway** writes a clamp record into this machine's own time file (`clock_clamps`: `{id, by, at, items: [{machine, eid, ts, c, from}], files: [{name, updated_at}]}`).  Every machine applies clamps before quarantine, fold, the hybrid clock, and the chip, so all machines agree.  Then the normal Repair runs on the clamped view.

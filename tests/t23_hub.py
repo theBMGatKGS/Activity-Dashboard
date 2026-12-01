@@ -200,7 +200,7 @@ with sync_playwright() as p:
     check("outer2.html" in f2.url, "frame-busting: a sandboxed frame can't navigate the top window (outer page unchanged)")
     check(frame.evaluate("document.documentElement.style.display") == "none" and frame.evaluate("!(window.DASH && DASH.app)"), "frame-busting: when it can't take over, it stays hidden and the app doesn't start")
     csp = (app / "index.html").read_text().split('Content-Security-Policy" content="')[1].split('"')[0]
-    check("connect-src 'self' https://api.github.com;" in csp and csp.count("https://") == 1 and "script-src 'self';" in csp, "CSP: connect-src adds only https://api.github.com; scripts still self only")
+    check("connect-src 'self' https://api.github.com http://127.0.0.1:8787;" in csp and csp.count("https://") == 1 and csp.count("http://") == 1 and "script-src 'self';" in csp, "CSP: connect-src adds only https://api.github.com and http://127.0.0.1:8787; scripts still self only")
     sw = (app / "sw.js").read_text()
     check("u.origin !== self.location.origin) return" in sw and '"js/hub.js"' in sw and '"js/frame.js"' in sw, "service worker: off-site (API) requests are never handled or cached; hub/frame scripts in the shell")
     m = json.loads((app / "manifest.webmanifest").read_text()); check(m["name"] == "Activity Dashboard" and m["short_name"] == "Activity Dashboard", "manifest: installed name is Activity Dashboard")

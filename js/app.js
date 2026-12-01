@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.14.001_261130";
+  const REV = "00.18.002_261201";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -20,7 +20,7 @@
   const LABEL = { overdue: "Overdue", dueToday: "Due Today", thisWeek: "This Week", iOwe: "I Owe", owedToMe: "Owed to Me", goingCold: "Going Cold",
     followUps: "Follow-ups", waitingOn: "Waiting on", accountTouches: "Account touches", travel: "Travel" };
   // 00.05: Daily Focus is always the home view (Q9); ?view= opens another tab (deep links, tests).
-  const VIEWS = ["focus", "dashboard", "workload", "projects", "kanban", "insights", "accounts", "calendar", "agenda", "events", "print", "manager"];
+  const VIEWS = ["focus", "dashboard", "workload", "projects", "kanban", "insights", "ci", "contacts", "accounts", "calendar", "agenda", "events", "print", "manager"];
   const STANDALONE_ANY = qp.get("standalone") === "1", STANDALONE_INS = STANDALONE_ANY && qp.get("view") === "insights", STANDALONE = STANDALONE_ANY && !STANDALONE_INS;   // 00.14.000: insights.html shares the page; STANDALONE stays the Kanban board
   if (STANDALONE) document.documentElement.classList.add("kb-standalone");
   if (STANDALONE_INS) document.documentElement.classList.add("iw-standalone");
@@ -82,7 +82,7 @@
 
   // 00.14.000 (L2): Lock reaches every open tab and wall page of this browser.  The signal carries no data, only "lock now".
   // BroadcastChannel first, a localStorage "storage" event as the fallback; the tab that sent it already locked itself.
-  async function lockLocal() { detachHub(); nbDetach(); hubCodec = null; DB.setCipher(null); S.vault.key = null; await rememberKey(false); S.vault.locked = true; clearRevenue(); clearHealth(); banner("🔒 Locked. File → Encryption… to unlock.", true); render(); if (S.view !== "kanban") renderKanban(); }
+  async function lockLocal() { detachHub(); nbDetach(); hubCodec = null; DB.setCipher(null); S.vault.key = null; await rememberKey(false); S.vault.locked = true; clearRevenue(); clearHealth(); clearCiMem(); banner("🔒 Locked. File → Encryption… to unlock.", true); render(); if (S.view !== "kanban") renderKanban(); }
   let lockCh = null; try { if (typeof BroadcastChannel === "function") lockCh = new BroadcastChannel("dash-lock-v1"); } catch (e) { lockCh = null; }
   function lockSignal() { let sent = false; try { if (lockCh) { lockCh.postMessage({ t: "lock" }); sent = true; } } catch (e) { /* fall through */ } try { localStorage.setItem("dash-lock-signal", String(Date.now()) + Math.random()); } catch (e) { /* optional */ } return sent; }
   function onLockSignal() { if (S.vault && S.vault.key && !S.vault.locked) lockLocal().catch(() => {}); }
@@ -563,7 +563,7 @@
   const stampOf = raw => raw.generated_at || raw.updated_at;
     // 00.06.000: calendar / travel assistants feeds (encrypted only)
   const REV_NAME = "revenue-potential.js";
-  const purposeOf = n => n === "health-store.json" ? "health" : n === "time-store.json" ? "timestore" : n === "reports-store.json" ? "reports" : R2.isTimeFile(n) ? "time" : n === CAL_NAME ? "calendar" : n === TRIPS_NAME ? "trips" : n === PROJ_NAME ? "projects" : n === STORE_NAME ? "projstore" : n === ACC_NAME ? "accstore" : n === CONTACTS_NAME ? "contacts" : n === EVENTS_NAME ? "events" : n === LINKS_NAME ? "links" : n === REV_NAME ? "revenue" : isSnapName(n) ? "snapshot" : isLogName(n) ? "log" : null;
+  const purposeOf = n => n === "health-store.json" ? "health" : n === "time-store.json" ? "timestore" : n === "reports-store.json" ? "reports" : R2.isTimeFile(n) ? "time" : n === CAL_NAME ? "calendar" : n === TRIPS_NAME ? "trips" : n === PROJ_NAME ? "projects" : n === STORE_NAME ? "projstore" : n === ACC_NAME ? "accstore" : n === CONTACTS_NAME ? "contacts" : n === EVENTS_NAME ? "events" : n === LINKS_NAME ? "links" : n === "review-store.json" ? "reviewstore" : n === "hub-pairing.json" ? "hub-pairing" : n === "ci-pack.js" ? "cipack" : n === "ci-rules.json" ? "ci-rules" : n === REV_NAME ? "revenue" : isSnapName(n) ? "snapshot" : isLogName(n) ? "log" : null;
   async function writeText(name, text) {
     const fh = await S.dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();            // Chromium writes to a temporary swap file; close() swaps it in (atomic)
@@ -608,7 +608,7 @@
     if (!S.vault.kr || S.vault.key) return true;
     try { const rem = await DB.get("vaultKey"); if (rem && rem.keyId === S.vault.kr.keyId && rem.key) { S.vault.key = rem.key; S.vault.remembered = true; await activateCache(); return true; } } catch (e) { /* not remembered */ }
     const key = await unlockDialog();
-    if (!key) { DB.setCipher(null); S.vault.locked = true; clearRevenue(); clearHealth(); banner("🔒 The Data folder is encrypted and locked. Nothing is read from or written to it until you unlock (File → Encryption…).", true); return false; }
+    if (!key) { DB.setCipher(null); S.vault.locked = true; clearRevenue(); clearHealth(); clearCiMem(); banner("🔒 The Data folder is encrypted and locked. Nothing is read from or written to it until you unlock (File → Encryption…).", true); return false; }
     S.vault.key = key; S.vault.locked = false; await activateCache(); return true;
   }
   // 00.03.002: after the older build's cache was copied (and, for an encrypted folder, encrypted) and every value reads back the same,
@@ -629,8 +629,11 @@
   async function activateCache() {
     const key = S.vault.key, kr = S.vault.kr; if (!key || !kr) return;
     DB.setCipher({ enc: t => V.encrypt(key, kr, "cache", t), dec: t => V.decrypt(key, kr, t, "cache") });
-    await DB.requireEncryption(); S.cacheConverted = await DB.encryptExisting();
+    await DB.requireEncryption();
+    try { await DB.purgePlain(["ciPack", "reviewStore"]); } catch (e) { /* ignore */ }
+    S.cacheConverted = await DB.encryptExisting();
     if (S.own && S.own.length) { const o = (await DB.get("ownEvents")) || []; S.own = R2.dedupe(o.concat(S.own)); await DB.set("ownEvents", S.own); }
+    await loadCiRules();
   }
   async function rememberKey(on) { if (on) { await DB.set("vaultKey", { keyId: S.vault.kr.keyId, key: S.vault.key }); S.vault.remembered = true; } else { await DB.set("vaultKey", undefined); S.vault.remembered = false; } }
   function dialog(id, html, wire) {
@@ -755,6 +758,12 @@
         } else if (FEED_READ[purpose]) {   // 00.06.000 (00.07.000: + projects): validate, keep the newer copy
           target = name + ENC; const raw = JSON.parse(text); FEED_READ[purpose](raw); body = JSON.stringify(raw);
           try { const old = JSON.parse(await V.decrypt(S.vault.key, S.vault.kr, (await readName(target)).text, purpose)); if (Date.parse(stampOf(old)) > Date.parse(stampOf(raw))) body = null; } catch (e) { /* none yet */ }
+        } else if (purpose === "ci-rules") {
+          target = name + ENC;
+          const raw = JSON.parse(text);
+          if (!window.DASH || !DASH.ciAllow) throw new Error("rules module missing");
+          DASH.ciAllow.parseRules(raw);
+          body = JSON.stringify(raw);
         } else { target = "notebook-log.js" + ENC; parseLogJs(text); body = text; }
         if (body != null) {
           await writeVerified(target, purpose, body);
@@ -767,7 +776,7 @@
           S.vault.adopted.push({ name, gen, used: body != null, gone });
           continue;
         }
-        if (purpose === "revenue") {   // 00.13.001: the feed is encrypted-only at rest; always drop the plaintext after the .enc checks out
+        if (purpose === "revenue" || purpose === "ci-rules") {   // revenue and CI rules stay encrypted-only at rest; always drop the plaintext after the .enc checks out
           let gone = false;
           try { if (S.dir.removeEntry) { await S.dir.removeEntry(name); gone = true; } } catch (e) { /* reported below */ }
           if (!gone) { S.vault.plainDone[name] = sig; left.push(name); S.fileProblems[name] = `${name}: encrypted, but the plain file couldn't be deleted; delete it by hand`; }
@@ -1188,7 +1197,9 @@
     if (S.view === "kanban") renderKanban();
     document.body.classList.toggle("view-insights", S.view === "insights"); if (S.view !== "insights") S._insShown = false;
     if (S.view === "insights") renderInsights();
+    if (S.view === "ci") renderCiView();
     if (S.view === "accounts") renderAccounts();
+    if (S.view === "contacts") renderCiContacts();
     if (S.view === "calendar") renderEvCalendar();
     if (S.view === "agenda") renderAgenda();
     if (S.view === "manager") renderManagerExtras();
@@ -2757,6 +2768,238 @@ ${ask}
     catch (e) { banner(`Opened ${n}, but saving it encrypted failed (${e.message || e}).  It is used on this computer only for now.`, true); }
     return true;
   }
+
+  // ---- 00.18.002 Competitive & Industry Info (sanitized Hub snapshot, encrypted only) ----
+  function clearCiMem() {
+    S.ciPack = null; S.ciLoaded = false; S.ciExample = false; S.ciDenied = 0;
+    S.ciDecisions = null; S.ciPairing = null; S._ciSitrepDoc = null; S.ciSitrepOpen = false;
+    S._ciExLoading = false; S.ciRulesLoaded = false;
+    if (window.DASH && DASH.ciAllow && DASH.ciAllow.clearRules) DASH.ciAllow.clearRules();
+    if (S.vault && S.vault.kr) { S.contacts = null; S.accLoaded = false; }
+  }
+  function ciLocked() { return !!(S.vault && S.vault.kr && !S.vault.key); }
+  const CI_NAME = "ci-pack.js", CI_STORE = "review-store.json", CI_RULES = "ci-rules.json";
+  Object.assign(S, { ciPack: null, ciLoaded: false, ciExample: false, ciDenied: 0, ciDirty: false });
+  async function readEncNamed(name, purpose) {
+    const raw = await (await S.dir.getFileHandle(name + ".enc")).getFile();
+    return V.decrypt(S.vault.key, S.vault.kr, await raw.text(), purpose);
+  }
+  // 00.18.002: region and brand-wording lists live in ci-rules.json.enc (purpose ci-rules),
+  // never in the public tree.  A Hub pack import is refused until the file is present and valid.
+  async function loadCiRules() {
+    if (!(window.DASH && DASH.ciAllow)) return false;
+    if (DASH.ciAllow.rulesReady()) { S.ciRulesLoaded = true; return true; }
+    if (ciLocked() || !canSaveToFolder()) { DASH.ciAllow.clearRules(); S.ciRulesLoaded = false; return false; }
+    try {
+      try {
+        const text = await readEncNamed(CI_RULES, "ci-rules");
+        DASH.ciAllow.setRules(JSON.parse(text));
+        S.ciRulesLoaded = DASH.ciAllow.rulesReady();
+        return S.ciRulesLoaded;
+      } catch (e) { /* try a plaintext seed next; encryptPlain / the block below will encrypt and delete it */ }
+      try {
+        const f = await (await S.dir.getFileHandle(CI_RULES)).getFile();
+        const text = await f.text();
+        const raw = JSON.parse(text);
+        DASH.ciAllow.setRules(raw);
+        if (canSaveToFolder()) {
+          await track(storeWrite("ci-rules", () => writeVerified(CI_RULES + ENC, "ci-rules", JSON.stringify(raw))));
+          let gone = false;
+          try { if (S.dir.removeEntry) { await S.dir.removeEntry(CI_RULES); gone = true; } } catch (e2) { /* reported below */ }
+          if (!gone) { S.fileProblems[CI_RULES] = CI_RULES + ": encrypted, but the plain file couldn't be deleted; delete it by hand"; }
+        }
+        S.ciRulesLoaded = DASH.ciAllow.rulesReady();
+        return S.ciRulesLoaded;
+      } catch (e) { /* none in the folder yet */ }
+    } catch (e) { /* ignore */ }
+    DASH.ciAllow.clearRules();
+    S.ciRulesLoaded = false;
+    return false;
+  }
+  async function saveCiPack() {
+    if (!S.ciPack || S.ciExample) return;
+    if (!canSaveToFolder()) return;
+    const body = JSON.stringify(S.ciPack);
+    await track(storeWrite("cipack", () => writeVerified(CI_NAME + ".enc", "cipack", body)));
+    await track(DB.set("ciPack", S.ciPack));
+  }
+  async function loadCiPack() {
+    if (S.ciLoaded) return;
+    if (ciLocked()) { S.ciLoaded = true; return; }
+    try {
+      if (canSaveToFolder()) {
+        try {
+          const text = await readEncNamed(CI_NAME, "cipack");
+          S.ciPack = JSON.parse(text); S.ciExample = false; S.ciLoaded = true; return;
+        } catch (e) { /* try the encrypted cache next */ }
+        try {
+          const cached = await DB.get("ciPack");
+          if (cached && cached.items) { S.ciPack = cached; S.ciExample = false; S.ciLoaded = true; return; }
+        } catch (e) { /* no cache */ }
+      }
+    } catch (e) { /* fall through */ }
+    S.ciLoaded = true;
+  }
+  function ingestCiText(name, text) {
+    const allow = (window.DASH && DASH.ciAllow) ? DASH.ciAllow : null;
+    if (!allow) throw new Error("The pack allowlist is not loaded.");
+    const parsed = allow.parseSnapshotText(text);
+    const result = allow.sanitizePack(parsed);
+    S.ciPack = result.pack; S.ciExample = !!parsed.example; S.ciDenied = result.denied.length; S.ciLoaded = true;
+    return result;
+  }
+  function renderCiView() {
+    const el = $("#view-ci"); if (!el || !window.DASH || !DASH.ci) return;
+    if (ciLocked()) { DASH.ci.render(el, null, {}, { locked: true }); return; }
+    if (!S.ciLoaded) { loadCiPack().then(() => { if (S.view === "ci") render(); }); el.innerHTML = "<p class=\"faint\">Loading Competitive &amp; Industry Info…</p>"; return; }
+    if (!S.ciPack && !S.vault.kr && !S._ciExLoading) {
+      S._ciExLoading = true;
+      loadScript("examples/example-ci-pack.js").then(() => {
+        S._ciExLoading = false;
+        if (window.DASH_CI_PACK) {
+          try {
+            const r = (DASH.ciAllow).sanitizePack(window.DASH_CI_PACK, {allowWithoutRules: true});
+            S.ciPack = r.pack; S.ciExample = true; S.ciDenied = r.denied.length;
+          } catch (e) { toast(e.message || "The example snapshot failed the allowlist."); }
+        }
+        if (S.view === "ci") render();
+      }).catch(() => { S._ciExLoading = false; if (S.view === "ci") render(); });
+      el.innerHTML = "<p class=\"faint\">Loading example pack…</p>"; return;
+    }
+    if (!S.ciPack && S.vault && S.vault.kr) {
+      DASH.ci.render(el, null, {}, { locked: false });
+      const empty = el.querySelector(".ci-empty") || el;
+      return;
+    }
+    if (!S.ciDecisions) { loadCiDecisions().then(() => { if (S.view === "ci") render(); }); }
+    const q = {};
+    new URLSearchParams(location.search).forEach((v, k) => { q[k] = v; });
+    DASH.ci.render(el, S.ciPack, q, { example: S.ciExample, denied: S.ciDenied, review: (S.ciDecisions && S.ciDecisions.decisions) || {} });
+    if (S.ciSitrepOpen && window.DASH && DASH.ciSitrep) {
+      const wrap = document.createElement("div");
+      wrap.innerHTML = DASH.ciSitrep.formHtml({region: q.region, country: q.country, area: q.area, stateDiv: q.stateDiv});
+      el.appendChild(wrap);
+      const form = wrap.querySelector("#ciSitrepForm");
+      if (form) form.addEventListener("submit", ev => { ev.preventDefault(); runCiSitrep("template", form); });
+    }
+  }
+  function ciSitrepFilters(form) {
+    const fd = form ? new FormData(form) : new FormData();
+    return {region: (fd.get("region") || "").trim(), country: (fd.get("country") || "").trim(), stateDiv: (fd.get("stateDiv") || "").trim(), area: (fd.get("area") || "").trim(), audience: fd.get("audience") || "team"};
+  }
+  async function loadCiToken() {
+    if (S.ciPairing) return S.ciPairing;
+    try {
+      let text = null;
+      if (canSaveToFolder()) {
+        try { const f = await (await S.dir.getFileHandle("hub-pairing.json.enc")).getFile(); text = await V.decrypt(S.vault.key, S.vault.kr, await f.text(), "hub-pairing"); } catch (e) { text = null; }
+      }
+      if (!text) { const enc = await DB.get("hubPairingEnc"); if (enc && S.vault && S.vault.key) text = await V.decrypt(S.vault.key, S.vault.kr, enc, "hub-pairing"); }
+      if (text) { const o = JSON.parse(text); S.ciPairing = o.token || o.pairingToken || ""; }
+    } catch (e) { S.ciPairing = S.ciPairing || ""; }
+    return S.ciPairing;
+  }
+  async function runCiSitrep(mode, form) {
+    const filters = ciSitrepFilters(form);
+    const out = (form && form.querySelector("#ciSitrepOut")) || document.getElementById("ciSitrepOut");
+    if (mode === "token") { ACTIONS.storeCiToken(); return; }
+    if (mode === "html") {
+      if (!S._ciSitrepDoc) { toast("Build a template first."); return; }
+      const html = DASH.ciSitrep.toHtml(S._ciSitrepDoc);
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], {type:"text/html"})); a.download = "ci-sitrep.html"; a.click();
+      return;
+    }
+    if (mode === "server") {
+      try {
+        await DASH.ciSitrep.probeHealth();
+      } catch (e) { toast("The local Hub server is not reachable.  The offline template is below."); mode = "template"; }
+    }
+    if (mode === "server") {
+      const token = await loadCiToken();
+      if (!token) { toast("Store a pairing token first (SITREP → Store pairing token…), then try again."); ACTIONS.storeCiToken(); return; }
+      try {
+        const payload = DASH.ciSitrep.requestPayload(filters, S.ciPack, DASH.ciSitrep.buildTemplate(S.ciPack, filters));
+        const res = await DASH.ciSitrep.postSitrep(token, payload);
+        const doc = DASH.ciSitrep.normalizeDoc(res, {mode:"server", generatedAt: new Date().toISOString()});
+        if (doc && doc.sections) { S._ciSitrepDoc = doc; DASH.ciSitrep.renderDoc(out, S._ciSitrepDoc); toast("SITREP drafted by the local Hub server."); return; }
+        toast("The server did not return a SITREP document.  Showing the offline template.");
+      } catch (e) { toast((e && e.message) || "The server request failed.  Showing the offline template."); }
+    }
+    S._ciSitrepDoc = DASH.ciSitrep.buildTemplate(S.ciPack, filters);
+    DASH.ciSitrep.renderDoc(out, S._ciSitrepDoc);
+  }
+  function goCi(st) {
+    if (typeof history !== "undefined" && history.replaceState) history.replaceState(null, "", DASH.ci.queryFor(st));
+    else location.search = DASH.ci.queryFor(st).slice(1);
+    render();
+  }
+  document.addEventListener("click", function (e) {
+    const sit = e.target.closest && e.target.closest("[data-ci-sitrep]");
+    if (sit) { e.preventDefault(); runCiSitrep(sit.getAttribute("data-ci-sitrep"), sit.closest("form")); return; }
+    const dec = e.target.closest && e.target.closest("[data-ci-decide]");
+    if (dec) { e.preventDefault(); applyCiDecision(dec.getAttribute("data-ci-id"), dec.getAttribute("data-ci-decide")); return; }
+    if (S.view !== "ci" || !window.DASH || !DASH.ci) return;
+    const q = {}; new URLSearchParams(location.search).forEach((v, k) => { q[k] = v; });
+    if (DASH.ci.applyClick(e, DASH.ci.parseState(q), goCi)) { e.preventDefault(); }
+  });
+  document.addEventListener("change", function (e) {
+    if (S.view !== "ci" || !window.DASH || !DASH.ci) return;
+    const q = {}; new URLSearchParams(location.search).forEach((v, k) => { q[k] = v; });
+    DASH.ci.applyChange(e, DASH.ci.parseState(q), goCi);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (S.view !== "ci" || !window.DASH || !DASH.ci) return;
+    const q = {}; new URLSearchParams(location.search).forEach((v, k) => { q[k] = v; });
+    DASH.ci.applySearch(e, DASH.ci.parseState(q), goCi);
+  });
+
+  function renderCiContacts() {
+    const el = $("#view-contacts"); if (!el || !window.DASH || !DASH.ciContacts) return;
+    if (ciLocked()) { DASH.ciContacts.render(el, null, { locked: true }); return; }
+    DASH.ciContacts.render(el, S.contacts, { example: !S.contacts || S.accExample });
+  }
+  function downloadText(name, text, mime) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: mime || "application/json"})); a.download = name; a.click();
+  }
+  function mergeImportedContacts(incoming) {
+    const cur = (S.contacts && S.contacts.contacts) || [];
+    const merged = DASH.ciContacts.mergeByEmail(cur, incoming);
+    S.contacts = { schema_version: 1, updated_at: new Date().toISOString(), contacts: merged };
+    S.accLoaded = true;
+  }
+
+  async function saveCiDecisions() {
+    S.ciDecisions = S.ciDecisions || (window.DASH && DASH.ciReview ? DASH.ciReview.emptyStore() : {schema_version:1, decisions: Object.create(null)});
+    if (!canSaveToFolder()) { toast("Review decisions are saved only when the Data folder is encrypted and unlocked."); return; }
+    const body = JSON.stringify(S.ciDecisions);
+    await track(storeWrite("reviewstore", () => writeVerified(CI_STORE + ".enc", "reviewstore", body)));
+    await track(DB.set("reviewStore", S.ciDecisions));
+  }
+  async function loadCiDecisions() {
+    if (S.ciDecisions) return;
+    if (ciLocked() || !canSaveToFolder()) {
+      S.ciDecisions = (window.DASH && DASH.ciReview) ? DASH.ciReview.emptyStore() : {schema_version:1, decisions: Object.create(null)};
+      return;
+    }
+    try {
+      try { S.ciDecisions = JSON.parse(await readEncNamed(CI_STORE, "reviewstore")); return; } catch (e) {}
+      try { const cached = await DB.get("reviewStore"); if (cached) { S.ciDecisions = cached; return; } } catch (e) {}
+    } catch (e) {}
+    S.ciDecisions = (window.DASH && DASH.ciReview) ? DASH.ciReview.emptyStore() : {schema_version:1, decisions: Object.create(null)};
+  }
+  async function applyCiDecision(id, action) {
+    if (!id || !window.DASH || !DASH.ciReview) return;
+    if (!canSaveToFolder()) { toast("Review decisions need an encrypted, unlocked Data folder (File → Encryption…).  Nothing was saved."); return; }
+    const note = window.prompt("Optional note for the Strategy Hub (the Hub remains the system of record).  Leave blank for none.", "") || "";
+    S.ciDecisions = DASH.ciReview.applyDecision(S.ciDecisions || DASH.ciReview.emptyStore(), id, action, note, new Date().toISOString());
+    await saveCiDecisions();
+    toast("Recorded " + action + " for " + id + ".  Export review decisions and merge them in the Strategy Hub, which is the system of record.");
+    render();
+  }
+  function ymdCT(d) {
+    return new Intl.DateTimeFormat("en-CA", {timeZone:"America/Chicago", year:"numeric", month:"2-digit", day:"2-digit"}).format(d || new Date());
+  }
+
   const ACTIONS = {
     open: () => pickFile(".js,.json,.csv", async (n, t) => { let raw; try { raw = parseSnapshotText(n, t); } catch (e) { banner("Could not read " + n + ": " + e.message, true); return; }
       await openSnapshotFile(n, raw); }),
@@ -2770,7 +3013,7 @@ ${ask}
     openTimeFiles: () => pickFiles(".json", files => { files.forEach(([n, t]) => { const r = R2.parseTimeFile(t, n); S.fileEvents["picked:" + n] = r.events; if (r.bad) S.problems.push(r.bad); }); recompute(); render(); toast(`Merged ${files.length} time file(s).`); }),
     importLog: () => pickFile(".md,.txt", (n, t) => importLog(n, t)), logCall: () => logCall($("#asof")),
     print: () => doPrint("print"), printManager: () => doPrint("manager"), printFocus: () => doPrint("focus"), reload: () => reloadSafely(),
-    keyAccounts: () => keyAccountsDialog(), vFocus: () => setView("focus"), vDash: () => setView("dashboard"), vWork: () => setView("workload"), vPrint: () => setView("print"), vManager: () => setView("manager"), vProjects: () => setView("projects"), vKanban: () => setView("kanban"), vAccounts: () => setView("accounts"), vEvents: () => setView("events"), vCalendar: () => setView("calendar"),
+    keyAccounts: () => keyAccountsDialog(), vFocus: () => setView("focus"), vDash: () => setView("dashboard"), vWork: () => setView("workload"), vPrint: () => setView("print"), vManager: () => setView("manager"), vProjects: () => setView("projects"), vKanban: () => setView("kanban"), vInsights: () => setView("insights"), vCi: () => setView("ci"), vContacts: () => setView("contacts"), vAccounts: () => setView("accounts"), vEvents: () => setView("events"), vCalendar: () => setView("calendar"),
     importEvents: () => pickFiles(".md,text/markdown", files => importEventsFiles(files)), printEvents: () => doPrint("events"), links: () => linksDialog(), samLink: () => samDialog(), notebook: () => notebookDialog(), outbox: () => openOutbox(),
     importAccounts: () => pickFiles(".md,text/markdown", files => importAccountFiles(files)), importContacts: () => pickFile(".csv,text/csv", (n, t) => importContactsFile(n, t)), printAccounts: () => doPrint("accounts"),
     printProjects: () => doPrint("projects"), exportProjects: () => exportProjects("csv"), exportProjectsXlsx: () => exportProjects("xlsx"), exportProjectsGraph: () => exportProjects("graph"), importPlanner: () => importPlanner(), importProjectJson: () => pickFile(".json,application/json", (n, t) => importProjectJson(n, t)),
@@ -3238,6 +3481,73 @@ ${ask}
     openKanban: () => { window.open("kanban.html"); },
     openInsights: () => { window.open("insights.html"); },
     importHealth: () => pickFiles(".json,application/json", files => importHealthFiles(files)),
+    importHubPack: () => pickFiles(".js,application/json,.json,text/javascript", async files => {
+      if (!files.length) return;
+      if (importRefused("Importing a Hub pack snapshot")) return;
+      try {
+        await loadCiRules();
+        if (!(window.DASH && DASH.ciAllow && DASH.ciAllow.rulesReady())) {
+          toast("Competitive & Industry Info rules are not loaded.  Put ci-rules.json in the Data folder (it is encrypted on the next sync).  The import is refused until those rules are present.");
+          return;
+        }
+        const r = ingestCiText(files[0][0], files[0][1]);
+        if (!S.ciExample) await saveCiPack();
+        toast("Imported " + r.counts.items + " item(s).  " + (r.counts.denied ? (r.counts.denied + " omitted by the allowlist.  ") : "") + "Restricted, Confidential, and PC-only items never enter this tab.");
+        if (S.view !== "ci") setView("ci"); else render();
+      } catch (err) {
+        toast(err.message || "The snapshot could not be imported.");
+      }
+    }),
+    openCiSitrep: () => { setView("ci"); S.ciSitrepOpen = true; render(); },
+    storeCiToken: async () => {
+      const token = window.prompt("Paste the Strategy Hub pairing token.  It is stored encrypted on this device and is never written to git.  Leave blank to cancel.");
+      if (!token) return;
+      S.ciPairing = token;
+      try {
+        if (!(S.vault && S.vault.key && S.vault.kr)) { toast("The token is kept in memory for this session only.  Unlock the Data folder to store it encrypted."); return; }
+        const body = JSON.stringify({ token: token });
+        if (canSaveToFolder()) await track(storeWrite("hub-pairing", () => writeVerified("hub-pairing.json.enc", "hub-pairing", body)));
+        else await DB.set("hubPairingEnc", await V.encrypt(S.vault.key, S.vault.kr, "hub-pairing", body));
+        toast("Pairing token stored encrypted on this device.");
+      } catch (e) { toast(e.message || "The token could not be stored."); }
+    },
+    importHubContacts: () => pickFiles(".json,application/json,.vcf,text/vcard,.csv,text/csv", async files => {
+      if (!files.length) return;
+      if (importRefused("Importing Hub contacts")) return;
+      try {
+        const parsed = DASH.ciContacts.parseHubContacts(files[0][1]);
+        let incoming = parsed.contacts;
+        if (parsed.format === "csv") {
+          const r = A.parseContactsCSV(files[0][1], new Date().toISOString());
+          incoming = r.contacts; if (r.rejects && r.rejects.length) toast(r.rejects.length + " row(s) skipped.");
+        }
+        if (!incoming) { toast("That file could not be read as contacts."); return; }
+        mergeImportedContacts(incoming);
+        if (typeof saveAccounts === "function") await saveAccounts("contacts");
+        toast("Imported and deduped on email.  " + S.contacts.contacts.length + " contact(s) on this device.  Email and phone stay off print.");
+        if (S.view !== "contacts") setView("contacts"); else render();
+      } catch (err) { toast(err.message || "The contacts file could not be imported."); }
+    }),
+    exportHubContacts: () => {
+      const list = (S.contacts && S.contacts.contacts) || [];
+      if (S.vault && S.vault.kr && !confirm("This saves your contacts unencrypted (plain JSON) to Downloads.  Continue?")) return;
+      downloadText("dash-contacts.json", DASH.ciContacts.exportHubJson(list, false));
+    },
+    exportHubContactsApproved: () => {
+      const list = (S.contacts && S.contacts.contacts) || [];
+      if (S.vault && S.vault.kr && !confirm("This saves your contacts unencrypted (plain JSON) to Downloads.  Continue?")) return;
+      downloadText("dash-contacts-approved.json", DASH.ciContacts.exportHubJson(list, true));
+    },
+    exportCiDecisions: () => {
+      if (!window.DASH || !DASH.ciReview) { toast("The review module is not loaded."); return; }
+      if (S.vault && S.vault.kr && !confirm("This saves review decisions and a Hub intake file unencrypted (plain JSON) to Downloads.  Continue?")) return;
+      const day = ymdCT(new Date()).replace(/-/g, "");
+      const iso = ymdCT(new Date());
+      const store = S.ciDecisions || DASH.ciReview.emptyStore();
+      downloadText("dash-review-decisions-" + day + ".json", DASH.ciReview.exportDecisions(store, iso));
+      downloadText("dash-intake-" + iso + ".json", DASH.ciReview.exportIntake(S.ciPack, store, iso));
+      toast("Wrote review decisions and a Hub intake file.  Merge them in the Strategy Hub, which remains the system of record.");
+    },
     importReport: () => pickFiles(".md,text/markdown", files => importReportFiles(files)),
     exportTime: () => { if (!confirm("This saves your time log unencrypted (CSV) to Downloads.  Restricted - Internal Use Only.  Continue?")) return; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([TL.csv(tEntries(), accLabel)], { type: "text/csv" })); a.download = `time-log-${S.today}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); },
   });

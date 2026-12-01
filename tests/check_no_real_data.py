@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """T15 (plan §5): fail if any file that would be committed contains real-looking data.
 Checks: email addresses whose domain isn't a reserved .example domain; phone numbers; currency amounts;
+denylisted forms, including those hidden as String.fromCharCode / integer char-code calls or unicode or hex escapes;
 domains other than *.example and the two internal-rule domains; people outside the example allowlist in data files.
 Git-ignored files (Data/inbox-snapshot.*, Data/notebook-log.js, exports) are skipped: they never get committed."""
 import subprocess, pathlib, re, sys, fnmatch, hashlib, os
@@ -92,7 +93,8 @@ def scan(ROOT):
         if not f.is_file() or f.suffix not in TEXT or rel.startswith(".git/"): continue
         if rel == "tests/check_no_real_data.py": continue
         t = f.read_bytes().decode("latin-1") if f.suffix in (".png", ".woff2") else f.read_text(errors="ignore")
-        for w in sorted(denied(t, f.suffix in BINARY)): bad.append(f"{rel}: denylisted form id {w}")
+        t_deny = t if f.suffix in BINARY else denylist_match.expand_encoded(t)
+        for w in sorted(denied(t_deny, f.suffix in BINARY)): bad.append(f"{rel}: denylisted form id {w}")
         for m in EMAIL.finditer(t):
             if not m.group(1).lower().endswith(".example"): bad.append(f"{rel}: email {m.group(0)}")
         noisy = f.suffix == ".woff2"   # compressed font bytes: money/phone patterns match random bytes, so only denylist, email and domain checks apply

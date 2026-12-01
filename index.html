@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 00.03.003 CSP: only this site's own scripts and connections (00.04: plus the GitHub API, for the encrypted data hub). style-src also allows inline style ATTRIBUTES, which the UI uses for layout (no script can run from them). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.github.com; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.github.com http://127.0.0.1:8787; form-action 'none'">
 <title>Activity Dashboard</title>
-<meta name="description" content="Activity Dashboard 00.14.001_261130 — local-first app, encrypted Data folder, installable">
+<meta name="description" content="Activity Dashboard 00.18.002_261201 — local-first app, encrypted Data folder, installable">
 <link rel="icon" href="assets/icon-16.png" sizes="16x16" type="image/png">
 <link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="assets/icon-64.png" sizes="64x64" type="image/png">
@@ -16,6 +16,7 @@
 <meta name="apple-mobile-web-app-title" content="Activity Dashboard">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="insights.css">
+<link rel="stylesheet" href="ci-view.css">
 </head>
 <body>
 <!-- 00.05 status icons (inline SVG, currentColor; every icon sits next to a visible word) -->
@@ -68,6 +69,11 @@
           <button data-act="openKanban" role="menuitem">Open Kanban board…</button>
           <button data-act="openInsights" role="menuitem">Open Insights wall…</button>
           <button data-act="importHealth" role="menuitem">Import health export (Health Auto Export JSON)…</button>
+          <button data-act="importHubPack" role="menuitem">Import Hub pack snapshot…</button>
+          <button data-act="openCiSitrep" role="menuitem">Competitive &amp; Industry Info SITREP…</button>
+          <button data-act="exportHubContacts" role="menuitem">Export contacts for the Hub…</button>
+          <button data-act="importHubContacts" role="menuitem">Import Hub contacts file…</button>
+          <button data-act="exportCiDecisions" role="menuitem">Export review decisions…</button>
           <hr><button data-act="importAccounts" role="menuitem">Import account plans (Markdown)…</button>
           <button data-act="importContacts" role="menuitem">Import contacts (CSV)…</button>
           <button data-act="printAccounts" role="menuitem">Print Accounts…</button>
@@ -81,7 +87,7 @@
         </div></div>
       <div class="mitem"><button class="mtop" aria-haspopup="true" aria-expanded="false">View</button>
         <div class="mmenu hidden" role="menu">
-          <button data-act="vFocus" role="menuitem">Daily Focus</button><button data-act="vDash" role="menuitem">Totals</button><button data-act="vWork" role="menuitem">Workload</button><button data-act="vProjects" role="menuitem">Projects</button><button data-act="vKanban" role="menuitem">Kanban</button><button data-act="vAccounts" role="menuitem">Accounts</button><button data-act="vCalendar" role="menuitem">Calendar</button><button data-act="vAgenda" role="menuitem">Agenda</button><button data-act="vEvents" role="menuitem">Events</button>
+          <button data-act="vFocus" role="menuitem">Daily Focus</button><button data-act="vDash" role="menuitem">Totals</button><button data-act="vWork" role="menuitem">Workload</button><button data-act="vProjects" role="menuitem">Projects</button><button data-act="vKanban" role="menuitem">Kanban</button><button data-act="vInsights" role="menuitem">Insights</button><button data-act="vCi" role="menuitem">Industry info</button><button data-act="vContacts" role="menuitem">Contacts</button><button data-act="vAccounts" role="menuitem">Accounts</button><button data-act="vCalendar" role="menuitem">Calendar</button><button data-act="vAgenda" role="menuitem">Agenda</button><button data-act="vEvents" role="menuitem">Events</button>
           <button data-act="vPrint" role="menuitem">Print sheet (mine)</button><button data-act="vManager" role="menuitem">Manager's sheet (sanitized)</button>
         </div></div>
       <div class="mitem"><button class="mtop" aria-haspopup="true" aria-expanded="false">Help</button>
@@ -92,7 +98,7 @@
         </div></div>
     </nav>
     <div class="tabs" role="tablist">
-      <button class="tab" role="tab" data-view="focus">Focus</button><button class="tab" role="tab" data-view="dashboard">Totals</button><button class="tab" role="tab" data-view="workload">Workload</button><button class="tab" role="tab" data-view="projects">Projects</button><button class="tab" role="tab" data-view="kanban">Kanban</button><button class="tab" role="tab" data-view="insights">Insights</button><button class="tab" role="tab" data-view="accounts">Accounts</button><button class="tab" role="tab" data-view="calendar">Calendar</button><button class="tab" role="tab" data-view="agenda">Agenda</button><button class="tab" role="tab" data-view="events">Events</button>
+      <button class="tab" role="tab" data-view="focus">Focus</button><button class="tab" role="tab" data-view="dashboard">Totals</button><button class="tab" role="tab" data-view="workload">Workload</button><button class="tab" role="tab" data-view="projects">Projects</button><button class="tab" role="tab" data-view="kanban">Kanban</button><button class="tab" role="tab" data-view="insights">Insights</button><button class="tab" role="tab" data-view="ci">Industry info</button><button class="tab" role="tab" data-view="contacts">Contacts</button><button class="tab" role="tab" data-view="accounts">Accounts</button><button class="tab" role="tab" data-view="calendar">Calendar</button><button class="tab" role="tab" data-view="agenda">Agenda</button><button class="tab" role="tab" data-view="events">Events</button>
       <button class="tab" role="tab" data-view="print">Print sheet</button><button class="tab" role="tab" data-view="manager">Manager's sheet</button>
     </div>
   </div>
@@ -127,6 +133,8 @@
   <section id="view-projects" class="view hidden" aria-label="Projects"></section>
   <section id="view-kanban" class="view hidden" aria-label="Kanban"></section>
   <section id="view-insights" class="view hidden" aria-label="Insights"></section>
+  <section id="view-ci" class="view hidden" aria-label="Competitive and Industry Info"></section>
+  <section id="view-contacts" class="view hidden" aria-label="Contacts"></section>
   <section id="view-accounts" class="view hidden" aria-label="Accounts"></section>
   <section id="view-calendar" class="view hidden" aria-label="Calendar"></section>
   <section id="view-agenda" class="view hidden" aria-label="Agenda"></section>
@@ -245,6 +253,12 @@
    <section id="help-keys"><h2>Keyboard shortcuts</h2><p>On Daily Focus (off while you type in a field or a dialog is open):</p><table><tr><th>Key</th><th>Does</th></tr>
     <tr><td><code>j</code> / <code>k</code></td><td>Next / previous row</td></tr><tr><td><code>d</code></td><td>✓ Done on the focused row</td></tr><tr><td><code>s</code></td><td>Snooze menu (arrow keys, Enter, Esc)</td></tr><tr><td><code>t</code></td><td>Log touch</td></tr><tr><td><code>Tab</code></td><td>Squares → meetings → sections; Enter on a square jumps to its section</td></tr></table></section>
    <section id="help-rev"><h2>Revision log</h2><table><tr><th>Revision</th><th>Date</th><th>Changes</th></tr>
+    <tr><td class="mono">00.18.002_261201</td><td>Dec 1 2026</td><td>QA fix: region and brand-wording lists load from the encrypted Data folder (ci-rules.json.enc).  A Hub pack import is refused until those rules are present.  Character-code encodings and readers for pre-ship names are gone.  The release gate decodes fromCharCode and unicode or hex escapes.  The SITREP request and response match the Hub server.  Projects with no label fail closed unless they are queue drafts.</td></tr>
+    <tr><td class="mono">00.18.001_261201</td><td>Dec 1 2026</td><td>QA fix: Competitive &amp; Industry Info, review decisions, and contacts require an unlocked encrypted Data folder (no plaintext fallback).  Lock clears those views.  Imported vCard and JSON contacts get stable keys.  CSP allows http://127.0.0.1:8787 for the local Hub SITREP.  Tab label is Industry info; Contacts sits before Accounts so Calendar stays next.  Header tabs wrap at 820 px.</td></tr>
+    <tr><td class="mono">00.18.000_261201</td><td>Dec 1 2026</td><td>Review flow on Competitive &amp; Industry Info: Approve, Needs info, or Decline in this app or in the Strategy Hub.  Decisions are stored encrypted as review-store.json.enc.  File → Export review decisions… writes dash-review-decisions-YYYYMMDD.json and dash-intake-YYYY-MM-DD.json for Hub merge.  The Hub remains the system of record.</td></tr>
+    <tr><td class="mono">00.17.000_261201</td><td>Dec 1 2026</td><td>Contacts tab: encrypted contacts with file exchange for the Strategy Hub (JSON, vCard, or CSV).  Dedupe is on normalized email.  Team sharing is approved in the Hub; Export Hub-approved only… writes just those rows.  Email, phone, and LinkedIn show only on the card, never on print or the manager sheet.</td></tr>
+    <tr><td class="mono">00.16.000_261201</td><td>Dec 1 2026</td><td>SITREP on Competitive &amp; Industry Info: an offline nine-section template first, plus an optional call to the local PC Hub server (127.0.0.1:8787/api/sitrep) with a pairing token stored encrypted (purpose hub-pairing).  The xAI key never enters this app.  HTML save is available.  SITREPs can be sliced by region, country, state or district, or area.</td></tr>
+    <tr><td class="mono">00.15.000_261201</td><td>Dec 1 2026</td><td>Competitive &amp; Industry Info tab after Insights (layout A, with a switch to C).  File → Import Hub pack snapshot… re-applies the fail-closed allowlist and encrypts the pack as ci-pack.js.enc (purpose cipack).  Drafts and RUMOR are shown and clearly marked.  Restricted, Confidential, and PC-only items never enter this tab.  Example data is fictional only.</td></tr>
     <tr><td class="mono">00.14.001_261130</td><td>Nov 30 2026</td><td>Clock override for Repair clock stamps.  When Repair is refused because another computer's stamp or file time is more than 5 minutes ahead, a dialog now names that computer, the stamp or file, and how far ahead it is.  The override runs only when this computer's clock is shown to be right: by GitHub's clock when GitHub sync is on, or, without it, by every computer that looks ahead having since saved its time file with a current clock.  <b>My clocks are correct, repair anyway</b> (a deliberate click; focus starts on Cancel, and Escape closes) backs up this computer's time file, re-stamps the stale future-dated changes to now or earlier in their original order after each computer's last correct stamp, acknowledges the stale file time, logs it, and runs Repair.  The dialog says which entries will show a newer edit.  <b>File → Undo last clock override…</b> takes it back on every computer.</td></tr>
     <tr><td class="mono">00.14.000_261129</td><td>Nov 29 2026</td><td>New Insights tab (after Kanban) and a standalone insights.html wall that share the same unlock and encryption: a 3D sphere of accounts, contacts, projects, trips and health, with Day, Week, Month and Year windows, Dynamic and Calm modes (reduced motion forces Calm), and cards for Travel, Comms and meetings, Top insights, Sleep, HRV and resting heart rate.  File → Import health export reads a Health Auto Export JSON file (steps, resting heart rate, HRV, sleep only) into health-store.json.enc, encrypted and never in git.  Health, energy and focus cards are muted until they have data; time zones show “no tz data” until trips carry them.  Status colors: bright green, green, yellow, orange, red, with a shape for each.</td></tr>
     <tr><td class="mono">00.13.004_261127</td><td>Nov 27 2026</td><td>Reconnect no longer freezes when the browser never answers its folder permission check.  The dashboard finishes loading, and one click on ⚠ Reconnect Data folder opens the folder picker.  If a reconnect request goes unanswered, a banner says so and the next click opens the picker.</td></tr>
@@ -294,6 +308,11 @@
 <script src="js/insights-data.js"></script>
 <script src="js/insights-sphere.js"></script>
 <script src="js/insights.js"></script>
+<script src="js/ci-allowlist.js"></script>
+<script src="js/ci-view.js"></script>
+<script src="js/ci-sitrep.js"></script>
+<script src="js/ci-contacts.js"></script>
+<script src="js/ci-review.js"></script>
 <script src="js/accounts.js"></script>
 <script src="js/events.js"></script>
 <script src="js/usage.js"></script>

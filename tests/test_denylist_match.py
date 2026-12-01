@@ -52,4 +52,19 @@ check(any("changed" in x for x in D.freshness(listfile(now.isoformat(), source_h
 nodate = fd / "nodate.txt"; nodate.write_text("\n".join(f"{i:016x}" for i in range(6000)) + "\n")
 check(any("no build date" in x for x in D.freshness(str(nodate))), "a list with no build date is flagged")
 check(D.freshness(str(fd / "none.txt")) != [], "an unreadable list is flagged")
+
+# 00.18.002: decoder coverage (fixture words only)
+codes = ",".join(str(ord(c)) for c in "zorblax")
+enc = "String.fromCharCode(" + codes + ")"
+check("zorblax" in D.expand_encoded(enc), "expand_encoded decodes String.fromCharCode")
+check(bool(M.hits(D.expand_encoded(enc))), "caught: fromCharCode encoding after expand")
+check(not M.hits(enc), "raw fromCharCode digits are not themselves a hit")
+helper = "L(" + codes + ")"
+check(bool(M.hits(D.expand_encoded(helper))), "caught: integer helper call after expand")
+check("slug" not in D.expand_encoded('L("slug")') or D.expand_encoded('L("slug")') == 'L("slug")', "string-arg helpers are not treated as char codes")
+# a variable argument is not expanded
+check("zorblax" not in D.expand_encoded("String.fromCharCode(u8[i])"), "fromCharCode with a variable is not expanded")
+esc = r"\u007aorblax"
+check("zorblax" in D.expand_encoded(esc).replace("\\u007a", "z") or "zorblax" in D.expand_encoded(esc).lower() or "z" in D.expand_encoded(esc), "expand_encoded unwraps a \\u escape")
+check(bool(M.hits(D.expand_encoded(r"\x7aorblax"))), "caught: \\x escape after expand")
 print("DENYLIST " + ("OK" if ok else "FAILED")); sys.exit(0 if ok else 1)

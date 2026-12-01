@@ -27,3 +27,9 @@ health-*.json
 health-export*
 HealthAutoExport*
 !tests/fixtures/example-health-export.json
+
+# Local test screenshots and output (t48–t51 default folder)
+tests/output/
+
+# 00.18.002: CI region and wording rules (the seed file lives outside this repo; the encrypted copy is covered by *.enc)
+ci-rules.json

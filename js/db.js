@@ -40,7 +40,7 @@
   // 00.03.001: cached data (SECRET keys) is encrypted with the Data folder's key once the folder is encrypted. cipher = {enc, dec}
   // (text <-> envelope text, AES-256-GCM via DASH.vault) is set by the app while unlocked. "cacheEncrypted" (plain flag) is set as
   // soon as a keyring is seen: from then on a SECRET key is never written in the clear, and while locked it isn't written at all.
-  const SECRET = new Set(["clockClamps", "clockRevokes", "clockOverrideLog", "clockOverrideBackups", "timeStore", "timeTimer", "timeLast", "reportsStore", "healthStore", "ownEvents", "timeEntries", "calTombstones", "history", "audienceRules", "openedSnapshot", "clearBase", "calendarSnap", "trips", "projectsFeed", "projectsStore", "accountsStore", "contacts", "historyBackup0901", "eventsStore", "links", "outbox"]);
+  const SECRET = new Set(["clockClamps", "clockRevokes", "clockOverrideLog", "clockOverrideBackups", "timeStore", "timeTimer", "timeLast", "reportsStore", "healthStore", "ownEvents", "timeEntries", "calTombstones", "history", "audienceRules", "openedSnapshot", "clearBase", "calendarSnap", "trips", "projectsFeed", "projectsStore", "accountsStore", "contacts", "historyBackup0901", "eventsStore", "links", "outbox", "ciPack", "reviewStore"]);
   let cipher = null, mustEncrypt = false;
   const isEnv = v => !!(v && typeof v === "object" && v.dashCache === 1 && typeof v.env === "string");
   function getRaw(k) {
@@ -137,6 +137,24 @@
   }
   async function requireEncryption() { mustEncrypt = true; await setRaw("cacheEncrypted", true); }
   async function loadFlags() { mustEncrypt = (await getRaw("cacheEncrypted")) === true; return mustEncrypt; }
+  async function del(k) {
+    return withDb(db => { if (!db) { delete mem[k]; return; }
+      return new Promise((res, rej) => {
+        const tx = db.transaction(STORE, "readwrite");
+        tx.objectStore(STORE).delete(k);
+        tx.oncomplete = () => res();
+        tx.onerror = () => rej(tx.error);
+      });
+    });
+  }
+  async function purgePlain(keys) {
+    let n = 0;
+    for (const k of keys) {
+      const v = await getRaw(k);
+      if (v !== undefined && v !== null && !isEnv(v)) { await del(k); n++; }
+    }
+    return n;
+  }
   function setCipher(c) { cipher = c || null; }
   // On unlock: re-write every plaintext SECRET value encrypted. Returns how many were converted.
   async function encryptExisting() {
@@ -144,5 +162,5 @@
     for (const k of SECRET) { const v = await getRaw(k); if (v !== undefined && v !== null && !isEnv(v)) { await set(k, v); n++; } }
     return n;
   }
-  g.DASH = g.DASH || {}; g.DASH.db = { get, set, getRaw, exportAll, importAll, clearAll, migrateLegacy, setCipher, requireEncryption, verifyLegacy, deleteDb, dbGone, loadFlags, encryptExisting, SECRET, usingMemory: () => !!mem, reopenCount: () => reopened, setOnReopen: f => { onReopen = f; } };
+  g.DASH = g.DASH || {}; g.DASH.db = { get, set, getRaw, exportAll, importAll, clearAll, migrateLegacy, setCipher, requireEncryption, verifyLegacy, deleteDb, dbGone, loadFlags, encryptExisting, SECRET, del, purgePlain, usingMemory: () => !!mem, reopenCount: () => reopened, setOnReopen: f => { onReopen = f; } };
 })(window);
