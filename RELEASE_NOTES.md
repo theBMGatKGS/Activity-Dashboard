@@ -1,5 +1,10 @@
 # Release notes — Activity Dashboard
 
+## 00.18.004_261202 (Dec 2 2026)
+- **No more file picker for Industry info.**  When the Strategy Hub is set to write its pack into your Data folder, a normal sync (with the folder unlocked) imports the newest pack, encrypts it, deletes the plain file, and shows how many items came in.
+- **Import Hub pack snapshot…** still works the same way.
+- If `ci-rules.json` is missing, the banner says so, and the pack file waits in the folder until the rules are there.
+
 ## 00.18.003_261202 (Dec 2 2026)
 - Fixed a stray red banner on the Industry info tab, "Snapshot not loaded: generated_at is missing…".  It was harmless (your data was kept) but wrong; it no longer appears.
 - If you pick a Strategy Hub file with **File → Open snapshot…**, the app now says to use **Import Hub pack snapshot…** instead, and keeps your data.

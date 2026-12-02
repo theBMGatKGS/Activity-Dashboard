@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.18.003_261202";
+  const REV = "00.18.004_261202";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -564,6 +564,9 @@
     // 00.06.000: calendar / travel assistants feeds (encrypted only)
   const REV_NAME = "revenue-potential.js";
   const purposeOf = n => n === "health-store.json" ? "health" : n === "time-store.json" ? "timestore" : n === "reports-store.json" ? "reports" : R2.isTimeFile(n) ? "time" : n === CAL_NAME ? "calendar" : n === TRIPS_NAME ? "trips" : n === PROJ_NAME ? "projects" : n === STORE_NAME ? "projstore" : n === ACC_NAME ? "accstore" : n === CONTACTS_NAME ? "contacts" : n === EVENTS_NAME ? "events" : n === LINKS_NAME ? "links" : n === "review-store.json" ? "reviewstore" : n === "hub-pairing.json" ? "hub-pairing" : n === "ci-pack.js" ? "cipack" : n === "ci-rules.json" ? "ci-rules" : n === REV_NAME ? "revenue" : isSnapName(n) ? "snapshot" : isLogName(n) ? "log" : null;
+  // 00.18.004: a plain Strategy Hub pack the Hub wrote straight into the Data folder (config dashboardDataDir).  Never a snapshot or
+  // log candidate; doSync hands it to autoImportHubPacks, which runs the same allowlist as Import Hub pack snapshot….
+  const HUB_PACK_RE = /^ci-pack-(\d{8})-(\d{6})\.js$/i;
   async function writeText(name, text) {
     const fh = await S.dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();            // Chromium writes to a temporary swap file; close() swaps it in (atomic)
@@ -1039,7 +1042,7 @@
     S.problems = S.problems.filter(p => p.startsWith("picked"));
     if (!S.dir) { await scriptPoll(); S.lastSync = new Date(); renderSync(); return; }
     if (!window.DASH_TEST_FS && !(await permOK(S.dir))) { S.granted = false; render(); return; }
-    S.granted = true; S.permStalled = false; let changed = false; const names = new Set(); let snapOk = false, snapRaw = null, logObj = null, feeds = {}, plain = [], kept = [], keyringSeen = false;
+    S.granted = true; S.permStalled = false; let changed = false; const names = new Set(); let snapOk = false, snapRaw = null, logObj = null, feeds = {}, plain = [], kept = [], keyringSeen = false, hubPacks = [];
     if (S.vault.kr && !S.vault.key) { await scanWaiting(); clearRevenue(); clearHealth(); S.lastSync = new Date(); render(); return; }   // encrypted and locked: touch nothing (00.09.001: names and dates only); clear the in-memory revenue feed
     S.vault.snapWaiting = null;
     // 00.05.002: GitHub sync is attached on any sync once the folder is unlocked, not only at start-up (a folder unlocked later,
@@ -1054,6 +1057,7 @@
         if (h.kind !== "file") continue; names.add(name);
         if (name === KEYRING) { keyringSeen = true; continue; }
         if (/\.enc\.tmp$/i.test(name)) { S.fileProblems[name] = `${name}: leftover temporary file from an interrupted save; not used, safe to delete`; continue; }   // 00.09.001
+        if (HUB_PACK_RE.test(name)) { try { const f = await h.getFile(); hubPacks.push({ name, sig: f.lastModified + ":" + f.size, m: f.lastModified }); } catch (e) { S.fileProblems[name] = `${name}: unreadable (${e.message || e})`; } continue; }   // 00.18.004: never an inbox-snapshot candidate
         const isEnc = /\.enc$/i.test(name), inner = innerName(name), purpose = purposeOf(inner);
         if (!purpose || (purpose === "snapshot" && /\.csv$/i.test(inner))) continue;
         names.add(inner);
@@ -1096,6 +1100,7 @@
       snapNotice();
       if (r.n) { S.seen = {}; return doSync(manual, true); }
     }
+    const ciMsg = hubPacks.length ? await autoImportHubPacks(hubPacks) : "";   // 00.18.004: after the plaintext pass, so a ci-rules.json seeded with the pack is already encrypted
     if (S.vault.plainLeft.length) S.problems.push(`${S.vault.plainLeft.length} plaintext file(s) still in the Data folder (File → Encryption… → Delete plaintext originals)`);
     Object.keys(S.fileEvents).forEach(n => { if (!n.startsWith("picked:") && !names.has(n)) { delete S.fileEvents[n]; changed = true; } });
     Object.keys(S.fileAdopted || {}).forEach(n => { if (!names.has(n)) delete S.fileAdopted[n]; });
@@ -1117,7 +1122,8 @@
     useFeeds(feeds);
     await autoloadRevenue();
     S.lastSync = new Date(); render(); renderSync();
-    if (manual === true && S.problems.length) toast("Synced with ⚠ " + S.problems.length + " problem(s). Hover the sync chip for details.");
+    if (ciMsg) toast(ciMsg + (manual === true && S.problems.length ? "  Synced with ⚠ " + S.problems.length + " problem(s)." : ""));
+    else if (manual === true && S.problems.length) toast("Synced with ⚠ " + S.problems.length + " problem(s). Hover the sync chip for details.");
   }
   // Without a connected folder: re-read the script files (snapshot, notebook log) so a fresh Inbox Exporter snapshot still shows up.
   async function scriptPoll() {
@@ -2819,6 +2825,56 @@ ${ask}
     DASH.ciAllow.clearRules();
     S.ciRulesLoaded = false;
     return false;
+  }
+  const CI_RULES_AUTO_MSG = "Industry info import refused: the rules file ci-rules.json is not in the Data folder, so the Strategy Hub pack waiting there was not imported and is left in place.  Copy ci-rules.json (supplied separately with your Strategy Hub setup, never in the public repo) into the Data folder; the next sync encrypts it and imports the pack.  Nothing was imported.";
+  S.ciAutoDone = {};   // pack file name -> "lastModified:size" already handled (refused, or encrypted but not deletable), so a sync never retries it
+  const packStamp = p => { const m = HUB_PACK_RE.exec(p.name); return m ? m[1] + m[2] : ""; };
+  // 00.18.004: plain ci-pack-<stamp>.js files in the Data folder (the Hub's dashboardDataDir copy).  The newest one goes through the
+  // same allowlist as Import Hub pack snapshot…, is stored as ci-pack.js.enc, and every plain pack is deleted once that .enc reads
+  // back.  No rules: the persistent banner, and the files are left untouched.  Returns the toast text ("" when nothing happened).
+  async function autoImportHubPacks(packs) {
+    const waiting = why => { packs.forEach(p => { S.fileProblems[p.name] = `${p.name}: Strategy Hub pack waiting; ${why}`; }); return ""; };
+    if (!canSaveToFolder()) return waiting("it is imported only into an encrypted, unlocked Data folder (File → Encryption…)");
+    if (S.accExample || S.projExample || (S.snap && S.snap.example)) return waiting("load your real data first; a pack is never mixed with example data");
+    const todo = packs.filter(p => S.ciAutoDone[p.name] !== p.sig);
+    if (!todo.length) return "";
+    await loadCiRules();
+    if (!(window.DASH && DASH.ciAllow && DASH.ciAllow.rulesReady())) { banner(CI_RULES_AUTO_MSG, true); return waiting("ci-rules.json is not in the Data folder, so it was not imported and is left in place"); }
+    if ($("#banner").textContent === CI_RULES_AUTO_MSG || $("#banner").textContent === CI_RULES_MSG) banner("");
+    todo.sort((a, b) => packStamp(b).localeCompare(packStamp(a)) || b.m - a.m);
+    const top = todo[0];
+    let text;
+    try { text = (await readName(top.name)).text; } catch (e) { S.fileProblems[top.name] = `${top.name}: unreadable (${e.message || e})`; return ""; }
+    let result;
+    try { const parsed = DASH.ciAllow.parseSnapshotText(text); if (parsed && parsed.example) throw new Error("example pack; example data is never stored in the Data folder"); result = DASH.ciAllow.sanitizePack(parsed); }
+    catch (e) {
+      if (e && e.code === "no-ci-rules") { banner(CI_RULES_AUTO_MSG, true); return waiting("ci-rules.json is not in the Data folder, so it was not imported and is left in place"); }
+      S.ciAutoDone[top.name] = top.sig; S.fileProblems[top.name] = `${top.name}: Strategy Hub pack refused (${(e && e.message) || e}); not imported, left in place`;
+      return `⚠ The Strategy Hub pack ${top.name} was refused (${(e && e.message) || e}).  Nothing was imported.`;
+    }
+    await loadCiPack();
+    const prev = { pack: S.ciPack, ex: S.ciExample, denied: S.ciDenied };
+    const newer = !(prev.pack && !prev.ex && Date.parse(prev.pack.generated_at) >= Date.parse(result.pack.generated_at));
+    if (newer) {
+      S.ciPack = result.pack; S.ciExample = false; S.ciDenied = result.denied.length; S.ciLoaded = true;
+      try {
+        await saveCiPack();
+        if ((await readEncNamed(CI_NAME, "cipack")) !== JSON.stringify(S.ciPack)) throw new Error("read-back check failed");
+      } catch (e) {
+        S.ciPack = prev.pack; S.ciExample = prev.ex; S.ciDenied = prev.denied;
+        S.fileProblems[top.name] = `${top.name}: Strategy Hub pack not stored (${(e && e.message) || e}); left in place and retried at the next sync`;
+        return `⚠ The Strategy Hub pack ${top.name} could not be stored encrypted.  It is left in place.`;
+      }
+    }
+    let gone = 0; const undeleted = [];   // the .enc checks out (or a same-or-newer pack is already stored): drop every plain pack
+    for (const p of todo) {
+      try { await S.dir.removeEntry(p.name); gone++; delete S.fileProblems[p.name]; }
+      catch (e) { S.ciAutoDone[p.name] = p.sig; undeleted.push(p.name); S.fileProblems[p.name] = `${p.name}: encrypted, but the plain file couldn't be deleted; delete it by hand`; }
+    }
+    if (S.view === "ci") render();
+    const del = gone ? `  ${gone} plain pack file(s) deleted.` : "", left = undeleted.length ? `  ⚠ ${undeleted.length} plain file(s) couldn't be deleted; delete by hand.` : "";
+    if (!newer) return `Industry info: the Strategy Hub pack ${top.name} is not newer than the one already imported, so it was not imported.${del}${left}`;
+    return `Industry info: imported ${result.counts.items} item(s) and ${result.counts.projects} project(s) from ${top.name}.${result.counts.denied ? "  " + result.counts.denied + " omitted by the allowlist." : ""}${del}${left}`;
   }
   async function saveCiPack() {
     if (!S.ciPack || S.ciExample) return;
