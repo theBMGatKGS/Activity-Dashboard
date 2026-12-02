@@ -50,7 +50,21 @@
     Object.keys(regions.aliases || {}).forEach(function (k) {
       if (k && regions.aliases[k]) aliases[String(k).toLowerCase()] = String(regions.aliases[k]);
     });
-    return {ok: true, idToName: idToName, aliases: aliases, wording: compileWording(raw.wording)};
+    var wording = compileWording(raw.wording);
+    if (!Object.keys(idToName).length && !Object.keys(aliases).length && !wording.length) throw new Error("The rules file is empty: it lists no regions, region aliases, or wording rules.");   // 00.18.004: an empty rules object is not a rules file
+    return {ok: true, idToName: idToName, aliases: aliases, wording: wording};
+  }
+  // 00.18.004: a pack's generated_at must be ISO 8601 with an offset and not in the future (a small clock skew is allowed).
+  // Returns {ok, ms} or {ok:false, why}.  Never guesses a time: a missing or malformed value is refused.
+  var RE_ISO_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?([+-]\d{2}:\d{2}|Z)$/;
+  var FUTURE_SKEW_MS = 10 * 60 * 1000;
+  function checkGeneratedAt(value, nowMs, skewMs) {
+    if (typeof value !== "string" || !value) return {ok: false, why: "generated_at is missing"};
+    if (!RE_ISO_OFFSET.test(value)) return {ok: false, why: "generated_at is not ISO 8601 with an offset"};
+    var ms = Date.parse(value);
+    if (isNaN(ms)) return {ok: false, why: "generated_at is not a valid date"};
+    if (ms - (typeof nowMs === "number" ? nowMs : Date.now()) > (typeof skewMs === "number" ? skewMs : FUTURE_SKEW_MS)) return {ok: false, why: "generated_at is in the future", future: true};
+    return {ok: true, ms: ms};
   }
   function setRules(raw) {
     loadedRules = parseRules(raw);
@@ -279,6 +293,10 @@
     opts = opts || {};
     if (!opts.allowWithoutRules && !rulesReady()) throw noRulesError();
     input = input || {};
+    if (opts.requireGeneratedAt) {   // 00.18.004: the caller needs the pack's own time, never the import time
+      var g = checkGeneratedAt(input.generated_at, opts.nowMs);
+      if (!g.ok) { var ge = new Error("The pack was refused: " + g.why + "."); ge.code = g.future ? "future-generated-at" : "bad-generated-at"; throw ge; }
+    }
     var projectsIn = input.projects || [];
     var tokens = collectSecretTokens(projectsIn);
     var denied = [];
@@ -321,6 +339,7 @@
     denyReason: denyReason, normalizeItem: normalizeItem, normalizeProject: normalizeProject,
     parseSnapshotText: parseSnapshotText, leakCheck: leakCheck, sanitizePack: sanitizePack,
     collectSecretTokens: collectSecretTokens, safeUrl: safeUrl, isDraft: isDraft,
+    checkGeneratedAt: checkGeneratedAt, FUTURE_SKEW_MS: FUTURE_SKEW_MS,
     setRules: setRules, clearRules: clearRules, rulesReady: rulesReady, parseRules: parseRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

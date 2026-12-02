@@ -2,6 +2,7 @@
 
 ## 00.18.004_261202 (Dec 2 2026)
 - **No more file picker for Industry info.**  When the Strategy Hub is set to write its pack into your Data folder, a normal sync (with the folder unlocked) imports the newest pack, encrypts it, deletes the plain file, and shows how many items came in.
+- The newest pack is picked by the time written inside it, not by its file name.  A pack with no usable time, or one dated in the future, is refused and left in the folder.
 - **Import Hub pack snapshot…** still works the same way.
 - If `ci-rules.json` is missing, the banner says so, and the pack file waits in the folder until the rules are there.
 

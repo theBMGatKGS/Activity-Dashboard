@@ -12,6 +12,13 @@ fictional data only.
  4 Locked folder: the pack is not touched and nothing is written.
  5 A refused pack (bad shape) is left in place, listed in the sync chip, and never routed to the inbox loader.
  6 Import Hub pack snapshot… (the manual button) still works next to it.
+ 7 generated_at (QA M1): the newest pack is chosen by its validated generated_at, never its file name; a missing, malformed, or
+   future value is refused, left in place, never replaces or pins the stored pack, and a later good pack still imports; a newer
+   file name with an older generated_at loses; nothing newer is deleted unread; a pinned future stored pack does not block.
+ 8 Failures (QA L1, L2, L3): a write failure, a read-back failure (the stored file is corrupt after the move), and a delete failure
+   keep the plain pack, give one toast, no repeat toast on the next sync, and no "undefined:" line; an unencrypted folder (even with
+   rules in memory) is never imported into.  Each of these checks fails if the read-back step or the encrypted-folder guard is removed.
+ 9 Rules (QA L4, L5): an empty rules object is not loaded; a corrupt or invalid rules file gets its own banner wording.
 Usage: python3 t53_ci_auto_import.py"""
 import json, os, pathlib, shutil, subprocess, sys, tempfile
 from playwright.sync_api import sync_playwright
@@ -44,8 +51,11 @@ def folder(rules=True, extras=False):
             src = tmp / "in.txt"; src.write_text(json.dumps(body)); subprocess.run(["node", HELP, "enc", str(KR), purpose, str(src), str(d / name)], check=True, env=ENV); src.unlink()
         (d / "ci-rules.json").unlink(missing_ok=True)
     return d
-def fs_for(d):
+def fs_for(d, hook=None):
+    """hook(op, name, text) -> None | "raise" | "corrupt" ("corrupt": after a move, the target is overwritten with garbage)."""
     def fs(op, name, text):
+        act = hook(op, name, text) if hook else None
+        if act == "raise": raise RuntimeError("injected %s failure on %s" % (op, name))
         if op == "list": return sorted(os.listdir(d))
         p = d / name
         if op in ("stat", "read"):
@@ -54,7 +64,10 @@ def fs_for(d):
             if op == "read": r["text"] = p.read_text()
             return r
         if op == "write": p.write_text(text); return True
-        if op == "move": os.replace(p, d / text); return True
+        if op == "move":
+            os.replace(p, d / text)
+            if act == "corrupt": (d / text).write_text("not a valid envelope")
+            return True
         if op == "remove": p.unlink(); return True
     return fs
 _pack = json.loads(FIX.read_text()[FIX.read_text().index("{"): FIX.read_text().rindex("}") + 1])
@@ -72,8 +85,8 @@ def pack_js(gen=None, drop=()):
 errors = []
 with sync_playwright() as p:
     b = p.chromium.launch()
-    def page(d, unlock=True):
-        ctx = b.new_context(viewport={"width": 1440, "height": 900}); ctx.expose_function("__fs", fs_for(d)); ctx.add_init_script(FS_JS); ctx.add_init_script(TOAST_JS)
+    def page(d, unlock=True, hook=None):
+        ctx = b.new_context(viewport={"width": 1440, "height": 900}); ctx.expose_function("__fs", fs_for(d, hook)); ctx.add_init_script(FS_JS); ctx.add_init_script(TOAST_JS)
         pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto((app / "index.html").as_uri() + "?now=2026-12-02T14:00:00-06:00&view=ci&machine=workpc")
         pg.wait_for_selector("#vaultunlock")
@@ -81,6 +94,9 @@ with sync_playwright() as p:
         pg.fill("#vault-pass", PASS); pg.click("#vault-ok")
         pg.wait_for_function("() => !document.querySelector('#vaultunlock')", timeout=30000)
         pg.wait_for_selector(".tile, #view-ci"); pg.evaluate("DASH.app.syncNow()"); pg.evaluate("DASH.app.flush()"); pg.wait_for_timeout(800); return ctx, pg
+    def pick(pg, sel, f):
+        with pg.expect_file_chooser() as fc: pg.evaluate(f"document.querySelector({json.dumps(sel)}).click()")
+        fc.value.set_files(str(f)); pg.wait_for_timeout(1500)
     def sync(pg): pg.evaluate("DASH.app.syncNow(true)"); pg.evaluate("DASH.app.flush()"); pg.wait_for_timeout(800)
     banner = lambda pg: pg.evaluate("document.getElementById('banner').textContent")
     gen = lambda pg: pg.evaluate("DASH.app.state.snap && DASH.app.state.snap.raw_generated_at")
@@ -110,9 +126,9 @@ with sync_playwright() as p:
     ctx.close()
 
     # 2: two packs: the newest by stamp wins, both plain files go
-    d = folder(); (d / "ci-pack-20261202-090000.js").write_text(pack_js(gen="2026-12-02T15:00:00Z", drop=("hubfx-2",))); (d / "ci-pack-20261202-160000.js").write_text(pack_js(gen="2026-12-02T22:00:00Z", drop=("hubfx-3",)))
+    d = folder(); (d / "ci-pack-20261202-090000.js").write_text(pack_js(gen="2026-12-02T15:00:00Z", drop=("hubfx-2",))); (d / "ci-pack-20261202-160000.js").write_text(pack_js(gen="2026-12-02T19:30:00Z", drop=("hubfx-3",)))
     ctx, pg = page(d); sync(pg); st = ci(pg)
-    check(st["ids"] == ["hubfx-1", "hubfx-2"] and st["gen"] == "2026-12-02T22:00:00Z", f"2 the newest pack is the one imported ({st})")
+    check(st["ids"] == ["hubfx-1", "hubfx-2"] and st["gen"] == "2026-12-02T19:30:00Z", f"2 the newest pack is the one imported ({st})")
     check(packs(d) == [], f"2 both plain pack files are deleted ({packs(d)})"); ctx.close()
 
     # 3: no rules: banner, the file is left untouched, nothing written; then the rules arrive
@@ -142,6 +158,78 @@ with sync_playwright() as p:
     with pg.expect_file_chooser() as fc: pg.evaluate("document.querySelector('#view-ci [data-act=importHubPack]').click()")
     fc.value.set_files(str(mp)); pg.wait_for_timeout(1500)
     check(ci(pg)["ids"] == expect_ids and (d / "ci-pack.js.enc").exists(), f"6 Import Hub pack snapshot… still imports ({ci(pg)['ids']})"); ctx.close()
+
+    # 7: generated_at decides, not the file name
+    def enc_store(d, purpose, name, body):
+        src = tmp / "in.txt"; src.write_text(json.dumps(body)); subprocess.run(["node", HELP, "enc", str(KR), purpose, str(src), str(d / name)], check=True, env=ENV); src.unlink()
+    def raw_pack(**over):
+        q = json.loads(hub_json); q.update(over)
+        for k in [k for k, v in over.items() if v is None]: q.pop(k)
+        return "window.DASH_CI_PACK = " + json.dumps(q, indent=2) + ";\n"
+    d = folder(); (d / STAMP).write_text(hub_js); ctx, pg = page(d); sync(pg); g0 = ci(pg)["gen"]
+    check(g0 == "2026-12-02T19:01:56Z" and packs(d) == [], f"7 setup: the stored pack is dated {g0}")
+    for nm, text, why in (("ci-pack-20261202-190001.js", raw_pack(generated_at="garbage"), "7a a malformed generated_at"), ("ci-pack-20261202-190002.js", raw_pack(generated_at=None), "7b a missing generated_at"),
+                          ("ci-pack-20261202-190003.js", raw_pack(generated_at="2026-12-02 19:30:00"), "7c a generated_at with no offset"), ("ci-pack-20261202-190004.js", raw_pack(generated_at="2099-01-01T00:00:00Z"), "7d a future generated_at")):
+        pg.evaluate("window.__toasts = []"); (d / nm).write_text(text); sync(pg); sync(pg)
+        check(ci(pg)["gen"] == g0 and (d / nm).exists() and (d / nm).read_text() == text, f"{why}: refused, left in place, and the stored pack is not replaced ({ci(pg)['gen']})")
+        check(any(nm in x for x in problems(pg)), f"{why}: listed in the sync chip ({[x for x in problems(pg) if nm in x]})")
+        check(toasts(pg).count(nm) <= 1 and ("future" in toasts(pg) or nm in toasts(pg) or "future" in " ".join(problems(pg))), f"{why}: at most one toast, never a repeat ({toasts(pg)!r})")
+    (d / "ci-pack-20261202-120000.js").write_text(pack_js(gen="2026-12-02T19:30:00Z", drop=("hubfx-3",))); sync(pg)   # an older NAME with a genuine later generated_at
+    check(ci(pg)["gen"] == "2026-12-02T19:30:00Z" and not (d / "ci-pack-20261202-120000.js").exists(), f"7e a later good pack still imports after the refused ones, and is deleted ({ci(pg)['gen']})")
+    left_refused = sorted(x for x in packs(d)); check(left_refused == ["ci-pack-20261202-190001.js", "ci-pack-20261202-190002.js", "ci-pack-20261202-190003.js", "ci-pack-20261202-190004.js"], f"7e every refused pack is still in the folder, none deleted ({left_refused})")
+    ctx.close()
+    # 7f: a newer file name with an older generated_at loses; the newer generated_at is never deleted unread
+    d = folder(); (d / "ci-pack-20261202-100000.js").write_text(pack_js(gen="2026-12-02T19:30:00Z", drop=("hubfx-2",))); (d / "ci-pack-20261202-200000.js").write_text(pack_js(gen="2026-12-02T18:00:00Z", drop=("hubfx-3",)))
+    ctx, pg = page(d); sync(pg); st = ci(pg)
+    check(st["gen"] == "2026-12-02T19:30:00Z" and st["ids"] == ["hubfx-1", "hubfx-3"] and packs(d) == [], f"7f the pack with the newer generated_at wins over the newer file name; both plain files go ({st}, {packs(d)})"); ctx.close()
+    # 7g: a stored pack dated in the future (pinned by an older build) never blocks a valid newer one
+    d = folder(extras=True); enc_store(d, "cipack", "ci-pack.js.enc", dict(json.loads(hub_json), generated_at="2099-01-01T00:00:00Z", items=[]))
+    (d / STAMP).write_text(hub_js); ctx, pg = page(d); sync(pg)
+    check(ci(pg)["gen"] == "2026-12-02T19:01:56Z" and packs(d) == [], f"7g a stored pack with a future date is replaced by a valid pack ({ci(pg)['gen']}, {packs(d)})"); ctx.close()
+    # 7h: ten minutes of clock skew are allowed, more are not
+    d = folder(); (d / "ci-pack-20261202-140000.js").write_text(pack_js(gen="2026-12-02T20:05:00Z")); (d / "ci-pack-20261202-130000.js").write_text(pack_js(gen="2026-12-02T20:30:00Z", drop=("hubfx-3",)))
+    ctx, pg = page(d); sync(pg)
+    check(ci(pg)["gen"] == "2026-12-02T20:05:00Z" and packs(d) == ["ci-pack-20261202-130000.js"], f"7h 5 minutes ahead is accepted, 30 minutes ahead is refused and kept ({ci(pg)['gen']}, {packs(d)})"); ctx.close()
+
+    # 8: failures keep the plain pack, toast once, and never show "undefined:"
+    nundef = lambda pg: [x for x in problems(pg) if x.startswith("undefined")]
+    mode = {"write": True}
+    d = folder(); (d / STAMP).write_text(hub_js)
+    ctx, pg = page(d, hook=lambda op, name, text: "raise" if mode["write"] and op == "write" and name.startswith("ci-pack.js.enc") else None); sync(pg); sync(pg); sync(pg)
+    check(packs(d) == [STAMP] and not (d / "ci-pack.js.enc").exists() and ci(pg)["ids"] == [], f"8a write failure: the plain pack is kept, nothing is stored or imported ({packs(d)}, {sorted(os.listdir(d))})")
+    check(toasts(pg).count("could not be stored") == 1, f"8a one toast, not one per sync ({toasts(pg)!r})")
+    check(any("not stored" in x and STAMP in x for x in problems(pg)) and not nundef(pg) and any(x.startswith("ci-pack.js.enc: not saved") for x in problems(pg)), f"8a the chip names the pack and the file, never 'undefined:' ({problems(pg)})")
+    mode["write"] = False; (d / STAMP).write_text(hub_js + "\n"); sync(pg)
+    check(ci(pg)["ids"] == expect_ids and packs(d) == [], f"8a a changed file is retried at once and imports ({ci(pg)['ids']}, {packs(d)})"); ctx.close()
+    d = folder(); (d / STAMP).write_text(hub_js)
+    ctx, pg = page(d, hook=lambda op, name, text: "corrupt" if op == "move" and text == "ci-pack.js.enc" else None); sync(pg); sync(pg)
+    check(packs(d) == [STAMP] and ci(pg)["ids"] == [], f"8b read-back failure (the stored file is corrupt after the move): the plain pack is kept and nothing is imported ({packs(d)}, {ci(pg)['ids']})")
+    check(toasts(pg).count("could not be stored") == 1 and "imported" not in toasts(pg), f"8b one toast, no import message ({toasts(pg)!r})"); ctx.close()
+    d = folder(); (d / STAMP).write_text(hub_js)
+    ctx, pg = page(d, hook=lambda op, name, text: "raise" if op == "remove" and name.startswith("ci-pack-2") else None); sync(pg); sync(pg)
+    check((d / "ci-pack.js.enc").exists() and packs(d) == [STAMP] and ci(pg)["ids"] == expect_ids, f"8c delete failure: stored and imported, the plain pack is kept ({packs(d)}, {ci(pg)['ids']})")
+    check(any("couldn't be deleted" in x and STAMP in x for x in problems(pg)) and toasts(pg).count("imported 3 item(s)") == 1 and "couldn't be deleted" in toasts(pg), f"8c the chip and one toast say to delete it by hand ({problems(pg)}, {toasts(pg)!r})"); ctx.close()
+    # 8d: an unencrypted folder is never imported into, even with the rules already in memory
+    d = pathlib.Path(tempfile.mkdtemp(prefix="Data-plain-", dir=tmp)); (d / "inbox-snapshot.json").write_text(json.dumps(BASE)); (d / STAMP).write_text(hub_js)
+    ctx = b.new_context(viewport={"width": 1440, "height": 900}); ctx.expose_function("__fs", fs_for(d)); ctx.add_init_script(FS_JS); ctx.add_init_script(TOAST_JS)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e))); pg.goto((app / "index.html").as_uri() + "?now=2026-12-02T14:00:00-06:00&view=ci&machine=workpc")
+    pg.wait_for_timeout(2500); pg.evaluate("DASH.ciAllow.setRules(" + json.dumps(RULES) + ")"); sync(pg); sync(pg)
+    check(packs(d) == [STAMP] and not (d / "ci-pack.js.enc").exists() and not [i for i in ci(pg)["ids"] if i.startswith("hubfx")], f"8d unencrypted folder: the pack is not imported, deleted, or stored ({sorted(os.listdir(d))})")
+    check(any("encrypted, unlocked" in x and STAMP in x for x in problems(pg)) and "could not be stored" not in toasts(pg), f"8d the chip says why ({problems(pg)}, {toasts(pg)!r})"); ctx.close()
+
+    # 9: rules that are empty or unusable
+    d = folder(rules=False); (d / "ci-rules.json").write_text(json.dumps({"schema_version": 1})); (d / STAMP).write_text(hub_js)
+    ctx, pg = page(d); sync(pg); bn = banner(pg)
+    check("cannot be used" in bn and "empty" in bn and "is not in the Data folder" not in bn and packs(d) == [STAMP] and ci(pg)["ids"] == [], f"9a an empty rules object is not loaded: its own banner, the pack stays ({bn[:200]!r})"); ctx.close()
+    d = folder(rules=False); (d / "ci-rules.json.enc").write_text("garbage"); (d / STAMP).write_text(hub_js)
+    ctx, pg = page(d); sync(pg); bn = banner(pg)
+    check("cannot be used" in bn and "ci-rules.json.enc" in bn and "is not in the Data folder" not in bn and packs(d) == [STAMP], f"9b a corrupt rules file has its own banner ({bn[:200]!r})")
+    pg.evaluate("document.getElementById('banner').textContent = ''")
+    pick(pg, "#view-ci [data-act=importHubPack]", tmp / STAMP); bn = banner(pg)
+    check("cannot be used" in bn and ci(pg)["ids"] == [], f"9b the manual import shows the same banner ({bn[:120]!r})"); ctx.close()
+    # 9c: the manual import refuses a pack with no usable generated_at
+    d = folder(); ctx, pg = page(d); (tmp / "ci-pack-nogen.js").write_text(raw_pack(generated_at=None)); pick(pg, "#view-ci [data-act=importHubPack]", tmp / "ci-pack-nogen.js")
+    check(ci(pg)["ids"] == [] and "generated_at" in toasts(pg), f"9c the manual import refuses a pack with no generated_at ({toasts(pg)!r})"); ctx.close()
     b.close()
 check(not errors, f"no page errors ({errors[:2]})")
 shutil.rmtree(tmp, ignore_errors=True)

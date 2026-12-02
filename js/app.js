@@ -2798,15 +2798,17 @@ ${ask}
   // never in the public tree.  A Hub pack import is refused until the file is present and valid.
   async function loadCiRules() {
     if (!(window.DASH && DASH.ciAllow)) return false;
-    if (DASH.ciAllow.rulesReady()) { S.ciRulesLoaded = true; return true; }
+    if (DASH.ciAllow.rulesReady()) { S.ciRulesLoaded = true; S.ciRulesBad = ""; return true; }
     if (ciLocked() || !canSaveToFolder()) { DASH.ciAllow.clearRules(); S.ciRulesLoaded = false; return false; }
+    let bad = "";
+    const notFound = e => !!e && (e.name === "NotFoundError" || /not found/i.test(e.message || ""));
     try {
       try {
         const text = await readEncNamed(CI_RULES, "ci-rules");
         DASH.ciAllow.setRules(JSON.parse(text));
-        S.ciRulesLoaded = DASH.ciAllow.rulesReady();
+        S.ciRulesLoaded = DASH.ciAllow.rulesReady(); S.ciRulesBad = "";
         return S.ciRulesLoaded;
-      } catch (e) { /* try a plaintext seed next; encryptPlain / the block below will encrypt and delete it */ }
+      } catch (e) { if (!notFound(e)) bad = CI_RULES + ENC + ": " + ((e && e.message) || e); /* try a plaintext seed next; encryptPlain / the block below will encrypt and delete it */ }
       try {
         const f = await (await S.dir.getFileHandle(CI_RULES)).getFile();
         const text = await f.text();
@@ -2818,63 +2820,97 @@ ${ask}
           try { if (S.dir.removeEntry) { await S.dir.removeEntry(CI_RULES); gone = true; } } catch (e2) { /* reported below */ }
           if (!gone) { S.fileProblems[CI_RULES] = CI_RULES + ": encrypted, but the plain file couldn't be deleted; delete it by hand"; }
         }
-        S.ciRulesLoaded = DASH.ciAllow.rulesReady();
+        S.ciRulesLoaded = DASH.ciAllow.rulesReady(); S.ciRulesBad = "";
         return S.ciRulesLoaded;
-      } catch (e) { /* none in the folder yet */ }
+      } catch (e) { if (!notFound(e)) bad = CI_RULES + ": " + ((e && e.message) || e); /* else none in the folder yet */ }
     } catch (e) { /* ignore */ }
     DASH.ciAllow.clearRules();
-    S.ciRulesLoaded = false;
+    S.ciRulesLoaded = false; S.ciRulesBad = bad;
     return false;
   }
   const CI_RULES_AUTO_MSG = "Industry info import refused: the rules file ci-rules.json is not in the Data folder, so the Strategy Hub pack waiting there was not imported and is left in place.  Copy ci-rules.json (supplied separately with your Strategy Hub setup, never in the public repo) into the Data folder; the next sync encrypts it and imports the pack.  Nothing was imported.";
-  S.ciAutoDone = {};   // pack file name -> "lastModified:size" already handled (refused, or encrypted but not deletable), so a sync never retries it
+  const CI_BANNER_PREFIX = "Industry info import refused:";
+  // 00.18.004 (L5): a rules file that is present but unusable gets its own wording; S.ciRulesBad is set by loadCiRules.
+  const ciRulesBanner = auto => S.ciRulesBad
+    ? `${CI_BANNER_PREFIX} the rules file is in the Data folder but cannot be used (${S.ciRulesBad}).  Replace it with a valid ci-rules.json (supplied separately with your Strategy Hub setup, never in the public repo) and sync again.  ${auto ? "The Strategy Hub pack waiting there was not imported and is left in place.  " : ""}Nothing was imported.`
+    : (auto ? CI_RULES_AUTO_MSG : CI_RULES_MSG);
+  S.ciAutoDone = {};   // pack file name -> { sig, line }: refused, or encrypted but not deletable; not looked at again until the file changes
+  S.ciSaveFail = null; // { key, at, notified }: the last failed save of the winning pack; retried after a pause or when the file changes, and toasted once
+  const CI_RETRY_MS = 60000;
   const packStamp = p => { const m = HUB_PACK_RE.exec(p.name); return m ? m[1] + m[2] : ""; };
-  // 00.18.004: plain ci-pack-<stamp>.js files in the Data folder (the Hub's dashboardDataDir copy).  The newest one goes through the
-  // same allowlist as Import Hub pack snapshot…, is stored as ci-pack.js.enc, and every plain pack is deleted once that .enc reads
-  // back.  No rules: the persistent banner, and the files are left untouched.  Returns the toast text ("" when nothing happened).
+  // 00.18.004: plain ci-pack-<stamp>.js files in the Data folder (the Hub's dashboardDataDir copy).  Every pack is read first; its
+  // generated_at must be ISO 8601 with an offset and not in the future (10 minutes of clock skew allowed), or it is refused and
+  // left in place.  The valid pack with the newest generated_at (the name stamp only breaks a tie) that is newer than the stored
+  // pack's own generated_at goes through the same allowlist as Import Hub pack snapshot…, is stored as ci-pack.js.enc, and every
+  // valid pack no newer than it is deleted only once that .enc reads back.  A refused, unreadable, or future pack is never deleted
+  // and never replaces or pins the stored one.  Returns the toast text ("" when nothing needs saying).
   async function autoImportHubPacks(packs) {
+    const A = window.DASH && DASH.ciAllow, msgs = [];
     const waiting = why => { packs.forEach(p => { S.fileProblems[p.name] = `${p.name}: Strategy Hub pack waiting; ${why}`; }); return ""; };
     if (!canSaveToFolder()) return waiting("it is imported only into an encrypted, unlocked Data folder (File → Encryption…)");
     if (S.accExample || S.projExample || (S.snap && S.snap.example)) return waiting("load your real data first; a pack is never mixed with example data");
-    const todo = packs.filter(p => S.ciAutoDone[p.name] !== p.sig);
-    if (!todo.length) return "";
+    if (!A) return waiting("the pack allowlist is not loaded");
+    const rulesWait = () => { banner(ciRulesBanner(true), true); return waiting(S.ciRulesBad ? "the rules file cannot be used, so it was not imported and is left in place" : "ci-rules.json is not in the Data folder, so it was not imported and is left in place"); };
     await loadCiRules();
-    if (!(window.DASH && DASH.ciAllow && DASH.ciAllow.rulesReady())) { banner(CI_RULES_AUTO_MSG, true); return waiting("ci-rules.json is not in the Data folder, so it was not imported and is left in place"); }
-    if ($("#banner").textContent === CI_RULES_AUTO_MSG || $("#banner").textContent === CI_RULES_MSG) banner("");
-    todo.sort((a, b) => packStamp(b).localeCompare(packStamp(a)) || b.m - a.m);
-    const top = todo[0];
-    let text;
-    try { text = (await readName(top.name)).text; } catch (e) { S.fileProblems[top.name] = `${top.name}: unreadable (${e.message || e})`; return ""; }
-    let result;
-    try { const parsed = DASH.ciAllow.parseSnapshotText(text); if (parsed && parsed.example) throw new Error("example pack; example data is never stored in the Data folder"); result = DASH.ciAllow.sanitizePack(parsed); }
-    catch (e) {
-      if (e && e.code === "no-ci-rules") { banner(CI_RULES_AUTO_MSG, true); return waiting("ci-rules.json is not in the Data folder, so it was not imported and is left in place"); }
-      S.ciAutoDone[top.name] = top.sig; S.fileProblems[top.name] = `${top.name}: Strategy Hub pack refused (${(e && e.message) || e}); not imported, left in place`;
-      return `⚠ The Strategy Hub pack ${top.name} was refused (${(e && e.message) || e}).  Nothing was imported.`;
+    if (!A.rulesReady()) return rulesWait();
+    if (($("#banner").textContent || "").startsWith(CI_BANNER_PREFIX)) banner("");
+    const now = nowDate().getTime(), cands = [];
+    const refuse = (p, why, toastIt) => { const line = `${p.name}: Strategy Hub pack refused (${why}); not imported, left in place`; S.ciAutoDone[p.name] = { sig: p.sig, line }; S.fileProblems[p.name] = line; if (toastIt) msgs.push(`⚠ The Strategy Hub pack ${p.name} was refused (${why}).  Nothing was imported from it.`); };
+    for (const p of packs) {
+      const done = S.ciAutoDone[p.name];
+      if (done && done.sig === p.sig) { S.fileProblems[p.name] = done.line; continue; }
+      delete S.ciAutoDone[p.name]; delete S.fileProblems[p.name];
+      let text; try { text = (await readName(p.name)).text; } catch (e) { S.fileProblems[p.name] = `${p.name}: unreadable (${e.message || e})`; continue; }
+      let parsed; try { parsed = A.parseSnapshotText(text); } catch (e) { refuse(p, (e && e.message) || e, true); continue; }
+      if (parsed && parsed.example) { refuse(p, "example pack; example data is never stored in the Data folder", true); continue; }
+      const g = A.checkGeneratedAt(parsed && parsed.generated_at, now);
+      if (!g.ok && g.future) { S.fileProblems[p.name] = `${p.name}: Strategy Hub pack waiting; its generated_at is in the future, so it is not imported and is left in place`; continue; }
+      if (!g.ok) { refuse(p, g.why, true); continue; }
+      cands.push({ p, parsed, ms: g.ms });
     }
+    cands.sort((x, y) => (y.ms - x.ms) || packStamp(y.p).localeCompare(packStamp(x.p)) || (y.p.m - x.p.m));
     await loadCiPack();
-    const prev = { pack: S.ciPack, ex: S.ciExample, denied: S.ciDenied };
-    const newer = !(prev.pack && !prev.ex && Date.parse(prev.pack.generated_at) >= Date.parse(result.pack.generated_at));
-    if (newer) {
+    const sg = S.ciPack && !S.ciExample ? A.checkGeneratedAt(S.ciPack.generated_at, now) : { ok: false };
+    const storedMs = sg.ok ? sg.ms : -Infinity;   // a stored pack with no usable time never blocks a valid newer one
+    let win = null, result = null;
+    for (const c of cands) {
+      if (c.ms <= storedMs) break;   // this one and every older one is not newer than what is stored
+      try { result = A.sanitizePack(c.parsed, { requireGeneratedAt: true, nowMs: now }); win = c; break; }
+      catch (e) {
+        if (e && e.code === "no-ci-rules") return rulesWait();
+        c.refused = true; refuse(c.p, (e && e.message) || e, true);
+      }
+    }
+    if (win) {
+      const key = win.p.name + ":" + win.p.sig, fail = S.ciSaveFail;
+      if (fail && fail.key === key && Date.now() - fail.at < CI_RETRY_MS) { S.fileProblems[win.p.name] = fail.line; return msgs.join("  "); }   // a recent failure for this same file: wait, quietly
+      const prev = { pack: S.ciPack, ex: S.ciExample, denied: S.ciDenied };
       S.ciPack = result.pack; S.ciExample = false; S.ciDenied = result.denied.length; S.ciLoaded = true;
       try {
         await saveCiPack();
         if ((await readEncNamed(CI_NAME, "cipack")) !== JSON.stringify(S.ciPack)) throw new Error("read-back check failed");
+        S.ciSaveFail = null;
       } catch (e) {
         S.ciPack = prev.pack; S.ciExample = prev.ex; S.ciDenied = prev.denied;
-        S.fileProblems[top.name] = `${top.name}: Strategy Hub pack not stored (${(e && e.message) || e}); left in place and retried at the next sync`;
-        return `⚠ The Strategy Hub pack ${top.name} could not be stored encrypted.  It is left in place.`;
+        const line = `${win.p.name}: Strategy Hub pack not stored (${(e && e.message) || e}); left in place and retried after a pause or when the file changes`;
+        const again = fail && fail.key === key;
+        S.ciSaveFail = { key, at: Date.now(), notified: true, line };
+        S.fileProblems[win.p.name] = line;
+        if (!again) msgs.push(`⚠ The Strategy Hub pack ${win.p.name} could not be stored encrypted.  It is left in place.`);
+        return msgs.join("  ");
       }
     }
-    let gone = 0; const undeleted = [];   // the .enc checks out (or a same-or-newer pack is already stored): drop every plain pack
-    for (const p of todo) {
-      try { await S.dir.removeEntry(p.name); gone++; delete S.fileProblems[p.name]; }
-      catch (e) { S.ciAutoDone[p.name] = p.sig; undeleted.push(p.name); S.fileProblems[p.name] = `${p.name}: encrypted, but the plain file couldn't be deleted; delete it by hand`; }
+    const del = cands.filter(c => !c.refused);   // every valid pack is no newer than the one just stored (or than the stored one): safe to drop once read back
+    let gone = 0, left = 0;
+    for (const c of del) {
+      try { await S.dir.removeEntry(c.p.name); gone++; delete S.fileProblems[c.p.name]; }
+      catch (e) { left++; const line = `${c.p.name}: encrypted, but the plain file couldn't be deleted; delete it by hand`; S.ciAutoDone[c.p.name] = { sig: c.p.sig, line }; S.fileProblems[c.p.name] = line; }
     }
-    if (S.view === "ci") render();
-    const del = gone ? `  ${gone} plain pack file(s) deleted.` : "", left = undeleted.length ? `  ⚠ ${undeleted.length} plain file(s) couldn't be deleted; delete by hand.` : "";
-    if (!newer) return `Industry info: the Strategy Hub pack ${top.name} is not newer than the one already imported, so it was not imported.${del}${left}`;
-    return `Industry info: imported ${result.counts.items} item(s) and ${result.counts.projects} project(s) from ${top.name}.${result.counts.denied ? "  " + result.counts.denied + " omitted by the allowlist." : ""}${del}${left}`;
+    if (win && S.view === "ci") render();
+    const delTxt = gone ? `  ${gone} plain pack file(s) deleted.` : "", leftTxt = left ? `  ⚠ ${left} plain file(s) couldn't be deleted; delete by hand.` : "";
+    if (win) msgs.push(`Industry info: imported ${result.counts.items} item(s) and ${result.counts.projects} project(s) from ${win.p.name}.${result.counts.denied ? "  " + result.counts.denied + " omitted by the allowlist." : ""}${delTxt}${leftTxt}`);
+    else if (del.length) msgs.push(`Industry info: the Strategy Hub pack ${del[0].p.name} is not newer than the one already imported, so it was not imported.${delTxt}${leftTxt}`);
+    return msgs.join("  ");
   }
   async function saveCiPack() {
     if (!S.ciPack || S.ciExample) return;
@@ -2904,7 +2940,7 @@ ${ask}
     const allow = (window.DASH && DASH.ciAllow) ? DASH.ciAllow : null;
     if (!allow) throw new Error("The pack allowlist is not loaded.");
     const parsed = allow.parseSnapshotText(text);
-    const result = allow.sanitizePack(parsed);
+    const result = allow.sanitizePack(parsed, parsed.example ? {} : { requireGeneratedAt: true, nowMs: nowDate().getTime() });   // 00.18.004: a real pack needs its own valid, not-future generated_at
     S.ciPack = result.pack; S.ciExample = !!parsed.example; S.ciDenied = result.denied.length; S.ciLoaded = true;
     return result;
   }
@@ -3169,7 +3205,7 @@ ${ask}
     try { const r = await fn(); if (S.unsyncedStores.delete(store)) { unsyncedSave(); delete S.saveProblems["u:" + store]; renderSync(); } return r; }
     catch (e) {
       S.unsyncedStores.add(store); unsyncedSave();
-      S.saveProblems["u:" + store] = `${STORE_FILE[store]}: not saved (${(e && e.message) || e}); kept on this computer; will save at the next sync`;
+      S.saveProblems["u:" + store] = `${STORE_FILE[store] || (store === "cipack" ? "ci-pack.js.enc" : store === "ci-rules" ? "ci-rules.json.enc" : store)}: not saved (${(e && e.message) || e}); kept on this computer; will save at the next sync`;
       if (e && typeof e === "object") counted.add(e);   // M2: not reported as "retrying on its own"
       renderSync(); throw e;
     }
@@ -3547,7 +3583,7 @@ ${ask}
       try {
         await loadCiRules();
         if (!(window.DASH && DASH.ciAllow && DASH.ciAllow.rulesReady())) {
-          banner(CI_RULES_MSG, true);   // 00.18.003: a banner, not a toast that disappears; says where the file comes from
+          banner(ciRulesBanner(false), true);   // 00.18.003: a banner, not a toast that disappears; says where the file comes from
           return;
         }
         const r = ingestCiText(files[0][0], files[0][1]);
@@ -3555,7 +3591,7 @@ ${ask}
         toast("Imported " + r.counts.items + " item(s).  " + (r.counts.denied ? (r.counts.denied + " omitted by the allowlist.  ") : "") + "Restricted, Confidential, and PC-only items never enter this tab.");
         if (S.view !== "ci") setView("ci"); else render();
       } catch (err) {
-        if (err && err.code === "no-ci-rules") banner(CI_RULES_MSG, true); else toast(err.message || "The snapshot could not be imported.");
+        if (err && err.code === "no-ci-rules") banner(ciRulesBanner(false), true); else toast(err.message || "The snapshot could not be imported.");
       }
     }),
     openCiSitrep: () => { setView("ci"); S.ciSitrepOpen = true; render(); },

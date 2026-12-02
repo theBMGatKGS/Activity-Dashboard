@@ -101,5 +101,32 @@ assert.ok(!withRules.pack.projects.some(p => p.id === "proj-unlabeled"));
 assert.ok(withRules.pack.projects.some(p => p.id === "proj-draft"), "unlabeled queue-draft project should pass");
 A.clearRules();
 
+// 00.18.004: an empty rules object is not a rules file
+A.clearRules();
+for (const empty of [{schema_version: 1}, {schema_version: 1, regions: {}, wording: []}, {schema_version: 1, regions: {idToName: {}, aliases: {}}}]) {
+  let threw = false; try { A.setRules(empty); } catch (e) { threw = /empty/.test(e.message); }
+  assert.ok(threw && !A.rulesReady(), "an empty rules object must not count as loaded");
+}
+A.setRules({schema_version: 1, wording: [{re: "\\bONLYWORDING\\b", name: "w"}]}); assert.ok(A.rulesReady(), "wording alone is a rules file");
+A.setRules({schema_version: 1, regions: {aliases: {"a": "b"}}}); assert.ok(A.rulesReady(), "an alias alone is a rules file");
+A.clearRules();
+
+// 00.18.004: generated_at must be ISO 8601 with an offset and not in the future (10 minutes of skew)
+const NOW = Date.parse("2026-12-02T20:00:00Z");
+assert.strictEqual(A.checkGeneratedAt("2026-12-02T19:01:56Z", NOW).ok, true);
+assert.strictEqual(A.checkGeneratedAt("2026-12-02T13:01:56-06:00", NOW).ms, Date.parse("2026-12-02T19:01:56Z"));
+assert.strictEqual(A.checkGeneratedAt("2026-12-02T20:09:00Z", NOW).ok, true, "9 minutes ahead is within the skew");
+assert.strictEqual(A.checkGeneratedAt("2026-12-02T20:11:00Z", NOW).future, true, "11 minutes ahead is refused as future");
+for (const bad of [undefined, null, "", "garbage", "2026-12-02", "2026-12-02 19:00:00", "2026-12-02T19:00:00", 1764700000000, {}, "2026-13-45T99:99:99Z"]) {
+  assert.strictEqual(A.checkGeneratedAt(bad, NOW).ok, false, "refused: " + JSON.stringify(bad));
+}
+A.setRules({schema_version: 1, regions: {idToName: {"ex-region": "Example Region"}}});
+for (const g of [undefined, "garbage", "2099-01-01T00:00:00Z"]) {
+  let code = ""; try { A.sanitizePack({schema_version: 1, generated_at: g, items: [], projects: []}, {requireGeneratedAt: true, nowMs: NOW}); } catch (e) { code = e.code; }
+  assert.ok(code === "bad-generated-at" || code === "future-generated-at", "sanitizePack refuses generated_at " + g);
+}
+assert.strictEqual(A.sanitizePack({schema_version: 1, generated_at: "2026-12-02T19:00:00Z", items: [], projects: []}, {requireGeneratedAt: true, nowMs: NOW}).pack.generated_at, "2026-12-02T19:00:00Z");
+A.clearRules();
+
 console.log("ci-allowlist.test.js: ok");
 
