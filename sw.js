@@ -1,7 +1,7 @@
 /* Activity Dashboard service worker (00.03; 00.04: GitHub API calls are cross-origin and never touched or cached). Caches the app shell only, so the installed app opens offline.
    Never caches data: anything under Data/, config.local.js, keyring or .enc files always goes to the network (and data
    normally comes through the folder picker, which doesn't use fetch at all). Network first, so a new release shows on the next load. */
-const REV = "00.18.002_261201", CACHE = "dash-shell-" + REV;
+const REV = "00.18.003_261202", CACHE = "dash-shell-" + REV;
 const SHELL = ["./", "index.html", "kanban.html", "insights.html", "app.css", "insights.css", "ci-view.css", "config.js", "manifest.webmanifest", "js/frame.js", "js/vault.js", "js/hub.js", "js/rules.js", "js/revenue.js", "js/kanban.js", "js/kanban-app.js", "js/kanban-boot.js", "js/insights-boot.js", "js/insights-util.js", "js/insights-palette.js", "js/insights-health.js", "js/insights-data.js", "js/insights-sphere.js", "js/insights.js", "js/ci-allowlist.js", "js/ci-view.js", "js/ci-sitrep.js", "js/ci-contacts.js", "js/ci-review.js", "js/accounts.js", "js/events.js", "js/usage.js", "js/timelog.js", "js/agenda.js", "js/mreport.js", "js/notebook.js", "js/samdrawer.js", "js/nbinbox.js", "js/sync.js", "js/db.js", "js/app.js",
   "assets/fonts/SpaceGrotesk-var-latin.woff2", "assets/fonts/IBMPlexMono-400-latin.woff2", "assets/fonts/IBMPlexMono-500-latin.woff2",
   "assets/the-bmg-wordmark-blocks-wwbd.svg", "assets/portrait-circle-navyteal-dark.svg", "assets/the-bmg-badge.png", "assets/the-bmg-badge-2x.png", "assets/the-bmg-badge.svg", "assets/icon-16.png", "assets/icon-32.png", "assets/icon-64.png", "assets/icon-180.png", "assets/icon-192.png", "assets/icon-512.png", "assets/icon-maskable-512.png",

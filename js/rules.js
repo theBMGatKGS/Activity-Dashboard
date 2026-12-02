@@ -45,9 +45,29 @@
   function isoDay(iso) { return ymd(new Date(iso)); }
 
   // ---------- snapshot validation + items ----------
+  // 00.18.003: files from the Strategy Hub, or this app's own files for the Hub, are never inbox snapshots.  Recognised by shape so
+  // the message names the right import instead of "generated_at is missing".  An inbox snapshot (it has tasks) is never matched.
+  const HUB_IMPORT = "File → Import Hub pack snapshot… (or Import Hub pack snapshot… on the Industry info tab)";
+  function looksLikeHubFile(o) {
+    if (!o || typeof o !== "object" || Array.isArray(o) || Array.isArray(o.tasks)) return null;
+    const src = typeof o.source === "string" ? o.source : "";
+    if (src === "activity-dashboard" && (Array.isArray(o.decisions) || Array.isArray(o.contacts) || Array.isArray(o.items))) return { kind: "exchange" };
+    const hubSrc = /strategy[ -]?hub/i.test(src) || typeof o.allowlist === "string";
+    if (Array.isArray(o.items) && (hubSrc || Array.isArray(o.projects) || Array.isArray(o.competitors))) return { kind: "pack" };
+    return null;
+  }
+  function hubFileFromText(text) {
+    return /(^|[\n;*\/])\s*window\.DASH_CI_PACK\s*=/.test(String(text == null ? "" : text).slice(0, 4000)) ? { kind: "pack" } : null;
+  }
+  function hubFileMessage(h) {
+    return h.kind === "exchange"
+      ? "This is a file this app wrote for the Strategy Hub (review decisions, intake or contacts), meant for the Strategy Hub, not an inbox snapshot.  Nothing was loaded."
+      : "This is a Strategy Hub pack snapshot, not an inbox snapshot.  Load it with " + HUB_IMPORT + ".  Do not use File → Open snapshot….  Nothing was loaded.";
+  }
   function readSnapshot(snap) {
     const rejects = [];
     if (!snap || typeof snap !== "object") throw new Error("Snapshot is not an object.");
+    { const h = looksLikeHubFile(snap); if (h) throw new Error(hubFileMessage(h)); }
     if (snap.schema_version !== 1) throw new Error(`Unsupported schema_version ${snap.schema_version} (expected 1).`);
     if (!snap.generated_at || !RE_ISO.test(snap.generated_at)) throw new Error("generated_at is missing or not ISO 8601 with offset.");
     if (!SOURCES.includes(snap.source)) throw new Error(`source must be "inbox-export" (got ${JSON.stringify(snap.source)}).`);
@@ -930,7 +950,7 @@
   g.DASH = g.DASH || {};
   g.DASH.rules = { pinnedStrip, importProjectFile, IMPORT_MAX, LISTS, STATUSES, AUDIENCES, SUBJECTS, TOTAL_KEYS, LIST_KEY, GROUPS, COLD_DAYS, DEFAULT_RULES,
     DEFAULT_TZ, validTimeZone, detectTimeZone, setTimeZone, getTimeZone, tzLabel, zoneOffsetMs,
-    ymd, hm, hourCT, addDays, diffDays, sundayOf, mondayOf, dayLabel, isoDay, readSnapshot, isOpen, dateWord, statusWord, group, sortItems,
+    ymd, hm, hourCT, addDays, diffDays, sundayOf, mondayOf, dayLabel, isoDay, readSnapshot, looksLikeHubFile, hubFileFromText, hubFileMessage, isOpen, dateWord, statusWord, group, sortItems,
     lastActivity, isCold, inTotal, totals, mergeHistory, weeklySeries, wow, wowTone, sparkPoints, withConflicts, minutesBetween,
     guessAudience, guessSubject, learnAudience, lineHead, formatLine, managerItems, workload, parseCSV, snapshotFromCSV,
     KINDS, logFingerprint, migrateLogEntries, mergeLog, SOURCES, TOUCH_DIR, TOUCH_KIND, realDay, csvCell, calendarFills, conflictPartners, parseMinutes, parseNotebookLog, timeEntriesCSV, CSV_COLS, coldList,

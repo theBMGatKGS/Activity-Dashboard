@@ -511,4 +511,29 @@ t("P8c pinned strip: open tasks only, overdue first then due date, no date last;
   s.plans[0].tasks.forEach(t => { if (t.id !== "PIN-3") t.status = "completed"; }); st = R.pinnedStrip(s, "2026-10-19"); assert.deepStrictEqual(st[0].tasks.map(t => t.id), ["PIN-3"]);
   s.plans[0].tasks[2].status = "completed"; assert.deepStrictEqual(R.pinnedStrip(s, "2026-10-19"), [], "strip clears when every task is completed");
   assert.deepStrictEqual(R.pinnedStrip(null, "2026-10-19"), []); });
+
+// 00.18.003: a Strategy Hub pack snapshot (or an Activity Dashboard export meant for the Hub) given to the inbox-snapshot loader
+// is named for what it is and points to File → Import Hub pack snapshot…, not a bare "generated_at is missing" line.
+t("U-HUB1 a Hub pack snapshot is recognised by shape (items plus projects or competitors, Hub allowlist line) and the message names the right import", () => {
+  const hubPack = { schema_version: 1, generated_at: "2026-12-02T19:01:56Z", source: "KGS Strategy Hub", allowlist: "KGS Internal only; no pcOnly; no Restricted or Confidential", items: [{ id: "x-1", title: "Example note" }], projects: [], competitors: [] };
+  assert.strictEqual(R.looksLikeHubFile(hubPack).kind, "pack");
+  assert.throws(() => R.readSnapshot(hubPack), /Strategy Hub pack snapshot.*Import Hub pack snapshot/s);
+  const noStamp = { schema_version: 1, items: [{ id: "x-1" }], competitors: [] };
+  assert.throws(() => R.readSnapshot(noStamp), /Import Hub pack snapshot/);
+  assert.throws(() => R.readSnapshot({ schema_version: 1, source: "kgs-strategy-hub", items: [] }), /Import Hub pack snapshot/);
+});
+t("U-HUB2 this app's own exchange files (review decisions, intake, contacts) are named, not reported as a missing generated_at", () => {
+  assert.strictEqual(R.looksLikeHubFile({ schema_version: 1, source: "activity-dashboard", exported_on: "2026-12-02", decisions: [] }).kind, "exchange");
+  assert.throws(() => R.readSnapshot({ schema_version: 1, source: "activity-dashboard", date: "2026-12-02", items: [], note: "x" }), /meant for the Strategy Hub/);
+  assert.throws(() => R.readSnapshot({ schema_version: 1, source: "activity-dashboard", contacts: [] }), /meant for the Strategy Hub/);
+});
+t("U-HUB3 a real inbox snapshot, and its ordinary errors, are untouched", () => {
+  assert.doesNotThrow(() => R.readSnapshot(ex));
+  assert.strictEqual(R.looksLikeHubFile(ex), null);
+  assert.strictEqual(R.looksLikeHubFile(null), null);
+  assert.strictEqual(R.looksLikeHubFile({ schema_version: 1, tasks: [], items: [] }), null, "an inbox snapshot with tasks is never treated as a Hub file");
+  assert.throws(() => R.readSnapshot({ ...clone(ex), generated_at: "2026-10-19 07:30" }), /generated_at is missing or not ISO 8601 with offset/);
+  assert.strictEqual(R.hubFileFromText("window.DASH_CI_PACK = {\"schema_version\":1};").kind, "pack");
+  assert.strictEqual(R.hubFileFromText("window.DASH_SNAPSHOT = {};"), null);
+});
 console.log(`\n${n - fail}/${n} passed (with 00.08.000)`); process.exit(fail ? 1 : 0);

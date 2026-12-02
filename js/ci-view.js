@@ -1,4 +1,4 @@
-/* Competitive & Industry Info tab (00.18.002).  Layout A, with a switch to C. */
+/* Competitive & Industry Info tab (00.18.002).  Layout A, with a switch to C.  00.18.003: import wording. */
 (function (root) {
   "use strict";
   var GLYPH = {FACT: "●", INFERENCE: "◐", RUMOR: "○"};
@@ -156,12 +156,12 @@
     var drafts = all.filter(function (i) { return i.kind === "draft"; }).length;
     var nd = shown.filter(function (i) { return i.kind === "draft"; }).length;
     var switcher = '<div class="ci-switch"><button type="button" data-ci-layout="a" class="' + (st.l !== "c" ? "on" : "") + '">A Cards</button><button type="button" data-ci-layout="c" class="' + (st.l === "c" ? "on" : "") + '">C Timeline</button></div>';
-    var banner = flags.example ? '<div class="ci-banner">Example data only.  File → Import Hub pack snapshot… to load a sanitized snapshot from the Strategy Hub on this PC.  Restricted, Confidential, and PC-only items never appear here.</div>' : "";
+    var banner = flags.example ? '<div class="ci-banner">Example data only.  Use Import Hub pack snapshot… (not File → Open snapshot…) to load the ci-pack-….js file the Strategy Hub writes to %LOCALAPPDATA%\\KGS-Strategy-Hub\\outbox on this PC.  Restricted, Confidential, and PC-only items never appear here.</div>' : "";
     if (flags.denied) banner += '<div class="ci-banner">' + flags.denied + " item(s) were omitted by the allowlist.</div>";
     var head = '<div class="ci-page"><div class="ci-head"><div><h1>Competitive &amp; Industry Info</h1><div class="ci-sub">Approved items and clearly marked drafts.  Evidence tags describe the source, not a grade.  This tab never holds Restricted, Confidential, or PC-only items.</div></div><div>' + switcher + '</div></div>' + banner;
     var tools = '<div class="ci-rbar"><button type="button" class="btn" data-act="importHubPack">Import Hub pack snapshot…</button> <button type="button" class="btn" data-act="openCiSitrep">SITREP…</button> <button type="button" class="btn" data-act="exportCiDecisions">Export review decisions…</button></div>';
     if (!all.length) {
-      el.innerHTML = head + tools + '<div class="ci-empty">No items are loaded yet.  Import a sanitized snapshot written by the Strategy Hub (BMG Mode → Send to Activity Dashboard), or review the example data on this build.</div>';
+      el.innerHTML = head + tools + '<div class="ci-empty">No items are loaded yet.  Choose Import Hub pack snapshot… and pick the ci-pack-….js file written by the Strategy Hub (BMG Mode → Send to Activity Dashboard) in %LOCALAPPDATA%\\KGS-Strategy-Hub\\outbox.  Not File → Open snapshot….</div>';
       return st;
     }
     var rbar = '<div class="ci-rbar" id="ciResults"><span class="cnt">' + shown.length + " items</span><span class=\"faint\">" + (shown.length - nd) + " approved · " + nd + " drafts · of " + all.length + " total</span>" + tools + "</div>";

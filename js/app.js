@@ -3,7 +3,7 @@
   "use strict";
   if (window.DASH && window.DASH.framed) return;   // 00.04: inside another site's frame nothing starts (js/frame.js)
   const R = DASH.rules, A = DASH.accounts, E = DASH.events, DB = DASH.db, CFG = window.DASH_CONFIG || {};
-  const REV = "00.18.002_261201";
+  const REV = "00.18.003_261202";
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qp = new URLSearchParams(location.search);
@@ -1075,6 +1075,7 @@
           else if (purpose === "log") logObj = parseLogJs(r.text);
           else if (purpose === "revenue") { /* autoloadRevenue reads revenue-potential.js.enc after this pass */ }
           else if (FEED_READ[purpose]) { const raw = JSON.parse(r.text); FEED_READ[purpose](raw); feeds[purpose] = raw; }
+          else if (purpose !== "snapshot") { /* 00.18.003: ci-pack, ci-rules, review-store and hub-pairing are read on demand by the Industry info tab; they are never inbox-snapshot candidates */ }
           else {   // 00.04.001: several snapshot files (e.g. a renamed backup): use the newest one that passes validation
             const cand = parseSnapshotText(inner, r.text); let okc = true; try { R.readSnapshot(cand); } catch (e) { okc = false; }
             if (futureSnap(cand)) { S.fileProblems[name] = `${name}: generated_at is in the future; not used`; continue; }   // F1
@@ -2749,6 +2750,7 @@ ${ask}
   function pickFile(accept, cb) { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => cb(f.name, String(r.result)); r.readAsText(f); }; i.click(); }
   function parseSnapshotText(name, text) {
     if (/\.csv$/i.test(name)) return R.snapshotFromCSV(text);
+    { const h = R.hubFileFromText(text); if (h) throw new Error(R.hubFileMessage(h)); }   // 00.18.003: a Hub pack file (window.DASH_CI_PACK = …) is never an inbox snapshot
     const m = text.match(/window\.[A-Z][A-Z0-9_]*SNAPSHOT\s*=\s*([\s\S]*?);?\s*$/); return JSON.parse(m ? m[1] : text);   // 00.03: older snapshot.js variable names too
   }
   function download(name, obj, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text != null ? text : JSON.stringify(obj, null, 1)], { type: "application/json" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
@@ -2756,6 +2758,7 @@ ${ask}
   // the hub is the store; the normal sync carries it to other computers).  The newer generated_at wins; an older or equal one is not written.
   async function openSnapshotFile(n, raw) {
     if (S.vault && S.vault.kr && !S.vault.key) { banner("🔒 Unlock first (File → Encryption…): an opened snapshot is saved encrypted.", true); return false; }
+    { const h = R.looksLikeHubFile(raw); if (h) { banner("Snapshot not loaded: " + R.hubFileMessage(h) + "  The previous data is kept.", true); return false; } }   // 00.18.003: before any other check
     if (raw && !raw.example && futureSnap(raw)) { const m = `${n}: generated_at is in the future; not used`; S.fileProblems[n] = m; if (!S.problems.includes(m)) S.problems.push(m); banner("⚠ " + m, true); renderSync(); return false; }
     if (!(await useSnapshot(raw, "opened file"))) return false;
     await DB.set("openedSnapshot", raw);
@@ -2779,6 +2782,7 @@ ${ask}
   }
   function ciLocked() { return !!(S.vault && S.vault.kr && !S.vault.key); }
   const CI_NAME = "ci-pack.js", CI_STORE = "review-store.json", CI_RULES = "ci-rules.json";
+  const CI_RULES_MSG = "Industry info import refused: the rules file ci-rules.json is not in the Data folder.  Copy ci-rules.json (supplied separately with your Strategy Hub setup, never in the public repo) into the Data folder, unlock the folder, and import again.  It is encrypted on the next sync and the plain copy is deleted.  Nothing was imported.";
   Object.assign(S, { ciPack: null, ciLoaded: false, ciExample: false, ciDenied: 0, ciDirty: false });
   async function readEncNamed(name, purpose) {
     const raw = await (await S.dir.getFileHandle(name + ".enc")).getFile();
@@ -3487,7 +3491,7 @@ ${ask}
       try {
         await loadCiRules();
         if (!(window.DASH && DASH.ciAllow && DASH.ciAllow.rulesReady())) {
-          toast("Competitive & Industry Info rules are not loaded.  Put ci-rules.json in the Data folder (it is encrypted on the next sync).  The import is refused until those rules are present.");
+          banner(CI_RULES_MSG, true);   // 00.18.003: a banner, not a toast that disappears; says where the file comes from
           return;
         }
         const r = ingestCiText(files[0][0], files[0][1]);
@@ -3495,7 +3499,7 @@ ${ask}
         toast("Imported " + r.counts.items + " item(s).  " + (r.counts.denied ? (r.counts.denied + " omitted by the allowlist.  ") : "") + "Restricted, Confidential, and PC-only items never enter this tab.");
         if (S.view !== "ci") setView("ci"); else render();
       } catch (err) {
-        toast(err.message || "The snapshot could not be imported.");
+        if (err && err.code === "no-ci-rules") banner(CI_RULES_MSG, true); else toast(err.message || "The snapshot could not be imported.");
       }
     }),
     openCiSitrep: () => { setView("ci"); S.ciSitrepOpen = true; render(); },

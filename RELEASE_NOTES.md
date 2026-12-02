@@ -1,5 +1,11 @@
 # Release notes — Activity Dashboard
 
+## 00.18.003_261202 (Dec 2 2026)
+- Fixed a stray red banner on the Industry info tab, "Snapshot not loaded: generated_at is missing…".  It was harmless (your data was kept) but wrong; it no longer appears.
+- If you pick a Strategy Hub file with **File → Open snapshot…**, the app now says to use **Import Hub pack snapshot…** instead, and keeps your data.
+- A missing `ci-rules.json` now shows a banner that says where the file goes.
+- New Help section: **Industry info (Strategy Hub pack)**.
+
 ## 00.14.001_261130 (Nov 30 2026)
 - **File → Repair clock stamps…** no longer stays blocked after a computer's clock was fast for a while.  When Repair is refused, a dialog shows which computer is ahead, which stamp or file, and by how much.
 - The override runs only when this computer's clock is shown to be right.  With GitHub sync on, GitHub's clock is checked.  Without it, the computer that looks ahead must have saved its main time file since with a correct clock, after all its other edits (conflict copies included): open the dashboard there, let OneDrive finish syncing, and make any change, then try again.
